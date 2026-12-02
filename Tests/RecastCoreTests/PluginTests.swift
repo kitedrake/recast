@@ -120,6 +120,51 @@ final class PluginTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("source-out.wav").path))
     }
 
+    func testThePluginLogSaysWhatEachFileLoaded() throws {
+        let folder = try Fixtures.folder()
+        let url = try source(Fixtures.signal(frames: 4410, channels: 2, rate: 44100), in: folder)
+        let log = PluginLog(systemLog: false)
+        var delay = try apple("sdly", [0: 100])
+        let limiter = try apple("lmtr")
+        var off = try apple("dely")
+        off.bypassed = true
+        _ = try Fixtures.convert(url, floatWAV { $0.plugins = [delay, off, limiter] }, pluginLog: log)
+        let lines = log.entries.map(\.message)
+        XCTAssertEqual(lines.count, 2, "one line per plugin that ran, none for the bypassed one: \(lines)")
+        for (line, name) in zip(lines, ["AUSampleDelay", "AUPeakLimiter"]) {
+            XCTAssertTrue(line.hasPrefix("source.wav: “\(name)” by Apple loaded "), line)
+            XCTAssertTrue(line.contains("stereo at 44.1 kHz"), line)
+        }
+        XCTAssertTrue(lines[1].contains(", delay 88 samples, ") || lines[1].contains(", delay 89 samples, "),
+                      "the limiter's look-ahead: \(lines[1])")
+
+        // A missing plugin is logged as the reason the file stopped, with its codes for auval.
+        delay.subtype = Self.code("zzzz")
+        delay.name = "Nothing"
+        XCTAssertThrowsError(try Fixtures.convert(url, floatWAV { $0.plugins = [delay] }, name: "missing", pluginLog: log))
+        XCTAssertEqual(log.entries.last?.kind, .error)
+        XCTAssertEqual(log.entries.last?.message,
+                       "source.wav: “Nothing” by Apple isn't installed on this Mac. (aufx zzzz appl)")
+    }
+
+    func testLogLinesSayWhereAPluginRuns() throws {
+        let effect = PluginEffect(name: "Space Echo", manufacturer: "Example Audio",
+                                  description: AudioComponentDescription(componentType: Self.code("aufx"), componentSubType: Self.code("echo"),
+                                                                         componentManufacturer: Self.code("Exmp"), componentFlags: 0, componentFlagsMask: 0))
+        let unit = try PluginHost.load(try apple("dely"))
+        let own = PluginHost.Loaded(unit: unit, isOutOfProcess: true, inProcessReason: nil, seconds: 0.214)
+        XCTAssertEqual(PluginStage.loadedMessage(effect, loaded: own, sampleRate: 48000, channels: 2, latency: 0, tail: 72000),
+                       "“Space Echo” by Example Audio loaded in its own process in 0.21 s; stereo at 48 kHz, delay 0 samples, tail 1.5 s")
+        let inside = PluginHost.Loaded(unit: unit, isOutOfProcess: false, inProcessReason: "The operation couldn’t be completed.",
+                                       seconds: 0.05)
+        XCTAssertEqual(PluginStage.loadedMessage(effect, loaded: inside, sampleRate: 44100, channels: 1, latency: 64, tail: 0),
+                       "“Space Echo” by Example Audio loaded inside Recast in 0.05 s, as macOS couldn't run it in a process of its "
+                       + "own (The operation couldn’t be completed.): if it crashes, so does Recast; mono at 44.1 kHz, delay 64 samples, no tail")
+
+        let effects = [effect, try apple("dely"), try apple("lmtr")]
+        XCTAssertEqual(PluginHost.listedMessage(effects, seconds: 0.031), "Read macOS's list of effect Audio Units: 3 from 2 makers in 0.03 s")
+    }
+
     func testPluginSettingsAreStored() throws {
         let delay = try apple("dely", [1: 0.5])
         var settings = Fixtures.settings(.flac) { $0.plugins = [delay]; $0.keepPluginTails = true }

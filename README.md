@@ -161,6 +161,11 @@ Its settings are saved with Recast's settings and presets, and taken from open p
 - Plugins that follow the host's tempo get 120 BPM in 4/4, playing from the start of each file.
 - A file fails, with the reason in its row, when a plugin isn't installed (presets from another Mac) or can't
   process the file's channels or sample rate; Recast doesn't quietly leave a plugin out.
+- **View › Show Plugin Log** (⌥⌘L) shows what Recast did with plugins: how many effects macOS listed, each plugin
+  loaded for each file (in its own process or inside Recast, how long it took, its delay and tail), plugin windows
+  opened, and every failure with the plugin's codes (for `auval -v`). **Copy** copies it as text; it names your
+  files and plugins. The same lines go to the system log (Console, subsystem `com.kitedrake.recast`, category
+  `plugins`).
 
 **Same as Source** keeps each file's format instead of converting: lossless files keep their bit depth, compressed
 files are encoded again at about their bit rate (and lose a little quality, as any re-encoding does; the row says
@@ -258,7 +263,8 @@ the limiter (true peak under the limit, no delay,
 untouched below the limit), loudness with the limiter reaching its target, processing in every format, Same as
 Source, and presets saved before processing existed. Audio Unit tests use Apple's own effects: settings reaching
 the plugin exactly (a 100-sample delay), plugin delay taken out, plugins running before trimming, tails cut or
-kept, bypassed plugins left out, a missing plugin stopping the file, and plugin settings surviving storage.
+kept, bypassed plugins left out, a missing plugin stopping the file, plugin settings surviving storage, and the
+plugin log's lines for each file.
 
 ## Known limits
 
@@ -286,6 +292,7 @@ Sources/RecastCore/         engine, no UI
   Loudness.swift            BS.1770 loudness, sample and true peak
   Effects.swift             processing: swap/invert, DC, filters, trim, fades, silence, limiter
   Plugins.swift             Audio Units: finding, loading out of process, offline rendering, saved settings
+  PluginLog.swift           what was done with plugins, for Window › Plugin Log and the system log
   SameFormat.swift          "Same as Source": each file's own format and about its bit rate
   Converter.swift           one file: plan, scan, analyse, process, encode, tag, move into place
   OutputPlanner.swift       output names and folders, collisions, folder scanning
@@ -294,6 +301,6 @@ Sources/RecastCore/         engine, no UI
 Packages/Lame/              LAME 3.100 encoder, vendored unmodified (see OMSO_PROVENANCE.md), built as
                             libmp3lame.dylib; NOTICE.txt goes into the app
 Sources/COggVorbis/         libogg + libvorbis 1.3.7 as bundled with JUCE (see OMSO_PROVENANCE.md)
-Sources/Recast/             SwiftUI app: list, bar, settings, plugin windows, command line, self-test, snapshots
+Sources/Recast/             SwiftUI app: list, bar, settings, plugin windows and log, command line, self-test, snapshots
 Tests/RecastCoreTests/      generated fixtures and engine tests
 ```

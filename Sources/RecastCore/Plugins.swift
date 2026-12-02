@@ -75,18 +75,44 @@ public enum PluginHost {
         !AVAudioUnitComponentManager.shared().components(matching: effect.componentDescription).isEmpty
     }
 
+    /// A line for the plugin log after reading the installed list (once a launch): how many, by how many makers, and
+    /// how long it took. "Read macOS's list of effect Audio Units: 42 from 6 makers in 0.03 s".
+    public static func listedMessage(_ effects: [PluginEffect], seconds: TimeInterval) -> String {
+        let makers = Set(effects.map(\.manufacturer)).count
+        return "Read macOS's list of effect Audio Units: \(effects.count) from \(makers) maker\(makers == 1 ? "" : "s") in "
+            + String(format: "%.2f s", seconds)
+    }
+
+    /// A loaded plugin and how it was loaded, for the plugin log.
+    public struct Loaded {
+        public let unit: AUAudioUnit
+        /// Whether it runs in a process of its own.
+        public let isOutOfProcess: Bool
+        /// Why macOS couldn't run it in its own process, when it runs inside Recast.
+        public let inProcessReason: String?
+        public let seconds: TimeInterval
+    }
+
     /// Loads a plugin with its saved settings. It runs in a separate process when macOS allows: a plugin that
     /// crashes then fails one file instead of taking Recast down, Intel-only plugins work on Apple silicon, and a
     /// signed Recast needs no exception to load other developers' code. Plugins that can't run that way load into
     /// Recast itself.
     public static func load(_ effect: PluginEffect) throws -> AUAudioUnit {
+        try loadReporting(effect).unit
+    }
+
+    /// `load`, saying where the plugin runs and how long loading took.
+    public static func loadReporting(_ effect: PluginEffect) throws -> Loaded {
+        let started = Date()
         guard isInstalled(effect) else {
             throw ConversionError.plugin("“\(effect.name)”\(effect.manufacturer.isEmpty ? "" : " by \(effect.manufacturer)") isn't installed on this Mac.")
         }
         let unit: AUAudioUnit
+        var inProcessReason: String?
         do {
             unit = try instantiate(effect.componentDescription, options: .loadOutOfProcess)
         } catch {
+            inProcessReason = error.localizedDescription
             do {
                 unit = try instantiate(effect.componentDescription, options: .loadInProcess)
             } catch {
@@ -99,7 +125,8 @@ public enum PluginHost {
             }
             unit.fullStateForDocument = state
         }
-        return unit
+        return Loaded(unit: unit, isOutOfProcess: inProcessReason == nil, inProcessReason: inProcessReason,
+                      seconds: Date().timeIntervalSince(started))
     }
 
     /// A plugin's current settings, to store in a `PluginEffect`.
@@ -147,6 +174,9 @@ public enum PluginHost {
 /// the input), and at the end it can play out its tail (reverb, echoes), at most 30 seconds.
 final class PluginStage {
     let name: String
+    /// "song.wav: ", before each log line.
+    private let prefix: String
+    private let log: PluginLog?
     let channels: Int
     let latency: Int
     let tail: Int
@@ -164,10 +194,14 @@ final class PluginStage {
         var sampleTime = 0.0
     }
 
-    init(effect: PluginEffect, sampleRate: Double, channels: Int) throws {
+    /// `file` names the file it processes, for the log.
+    init(effect: PluginEffect, sampleRate: Double, channels: Int, file: String? = nil, log: PluginLog? = nil) throws {
         name = effect.name
+        prefix = file.map { "\($0): " } ?? ""
+        self.log = log
         self.channels = channels
-        unit = try PluginHost.load(effect)
+        let loaded = try PluginHost.loadReporting(effect)
+        unit = loaded.unit
         let format = floatFormat(rate: sampleRate, channels: channels)
         do {
             try unit.inputBusses[0].setFormat(format)
@@ -212,6 +246,25 @@ final class PluginStage {
         input = (0..<channels).map { _ in UnsafeMutablePointer<Float>.allocate(capacity: 4096) }
         output = (0..<channels).map { _ in UnsafeMutablePointer<Float>.allocate(capacity: 4096) }
         outputList = AudioBufferList.allocate(maximumBuffers: channels)
+        log?.add(loaded.isOutOfProcess ? .info : .warning,
+                 prefix + Self.loadedMessage(effect, loaded: loaded, sampleRate: sampleRate, channels: channels,
+                                             latency: latency, tail: tail))
+    }
+
+    /// "“AUDelay” by Apple loaded in its own process in 0.21 s; stereo at 48 kHz, delay 0 samples, no tail".
+    static func loadedMessage(_ effect: PluginEffect, loaded: PluginHost.Loaded, sampleRate: Double, channels: Int,
+                              latency: Int, tail: Int) -> String {
+        let name = "“\(effect.name)”" + (effect.manufacturer.isEmpty ? "" : " by \(effect.manufacturer)")
+        let layout = channels == 1 ? "mono" : channels == 2 ? "stereo" : "\(channels) channels"
+        var line = "\(name) loaded " + (loaded.isOutOfProcess ? "in its own process" : "inside Recast")
+            + " in " + String(format: "%.2f s", loaded.seconds)
+        if !loaded.isOutOfProcess {
+            line += ", as macOS couldn't run it in a process of its own (\(loaded.inProcessReason ?? "no reason given")): "
+                + "if it crashes, so does Recast"
+        }
+        line += "; \(layout) at \(ConversionSettings.rateText(sampleRate)), delay \(latency) samples, "
+        line += tail > 0 ? String(format: "tail %.1f s", Double(tail) / sampleRate) : "no tail"
+        return line
     }
 
     deinit {
@@ -273,7 +326,11 @@ final class PluginStage {
             }
             return noErr
         }
-        guard status == noErr else { throw ConversionError.plugin("“\(name)” stopped with an error (\(fourCharText(status))).") }
+        guard status == noErr else {
+            let error = ConversionError.plugin("“\(name)” stopped with an error (\(fourCharText(status))).")
+            log?.add(.error, prefix + (error.errorDescription ?? ""))
+            throw error
+        }
         clock.sampleTime += Double(frames)
         let skip = min(toDrop, frames)
         toDrop -= skip
@@ -291,8 +348,17 @@ final class PluginChain {
     let stages: [PluginStage]
     let keepTails: Bool
 
-    init(effects: [PluginEffect], sampleRate: Double, channels: Int, keepTails: Bool) throws {
-        stages = try effects.filter { !$0.bypassed }.map { try PluginStage(effect: $0, sampleRate: sampleRate, channels: channels) }
+    /// `file` names the file the chain processes, for `log`.
+    init(effects: [PluginEffect], sampleRate: Double, channels: Int, keepTails: Bool, file: String? = nil,
+         log: PluginLog? = nil) throws {
+        stages = try effects.filter { !$0.bypassed }.map { effect in
+            do {
+                return try PluginStage(effect: effect, sampleRate: sampleRate, channels: channels, file: file, log: log)
+            } catch {
+                log?.add(.error, (file.map { "\($0): " } ?? "") + error.localizedDescription + " (\(effect.codes))")
+                throw error
+            }
+        }
         self.keepTails = keepTails
     }
 

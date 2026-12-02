@@ -47,6 +47,8 @@ final class AppModel {
     /// Audio Unit effects installed on this Mac, read once when first needed.
     var installedEffects: [PluginEffect] = []
     private var lookedForEffects = false
+    /// Window › Plugin Log's entries, kept in step with `PluginLog.shared`.
+    var pluginLog: [PluginLog.Entry] = []
 
     private var cancellation = Cancellation()
     private let queue: OperationQueue = {
@@ -63,6 +65,9 @@ final class AppModel {
         userPresets = defaults.data(forKey: "presets").map(Preset.decodeList) ?? []
         recentFolders = defaults.stringArray(forKey: "recentFolders") ?? []
         showInspector = defaults.bool(forKey: "showInspector")
+        PluginLog.shared.observe {
+            Task { @MainActor in AppModel.shared.pluginLog = PluginLog.shared.entries }
+        }
     }
 
     private func save() {
@@ -168,7 +173,9 @@ final class AppModel {
         guard !lookedForEffects else { return }
         lookedForEffects = true
         Task.detached(priority: .userInitiated) {
+            let started = Date()
             let effects = PluginHost.installedEffects()
+            PluginLog.shared.add(.info, PluginHost.listedMessage(effects, seconds: Date().timeIntervalSince(started)))
             await MainActor.run { self.installedEffects = effects }
         }
     }

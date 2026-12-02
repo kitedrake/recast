@@ -72,8 +72,10 @@ public enum Converter {
     /// The audio is decoded at the planned rate, mixed to the planned channels, run through the processing effects,
     /// set to its level (the limiter comes after the gain), rounded to the output's bit depth and encoded. Trimming
     /// and fading out read the file once first to find where it ends; matching loudness or peaks reads it once more
-    /// to measure the processed sound (and, when the limiter has to work, again to measure what it left).
+    /// to measure the processed sound (and, when the limiter has to work, again to measure what it left). Plugins
+    /// loaded, and their failures, go into `pluginLog`.
     public static func convert(input: URL, to output: URL, settings requested: ConversionSettings,
+                               pluginLog: PluginLog? = .shared,
                                progress: (Double) -> Void = { _ in }, isCancelled: () -> Bool = { false }) throws -> ConversionOutcome {
         guard !OutputPlanner.samePath(input, output) else { throw ConversionError.wouldReplaceOriginal }
         let info = try AudioProbe.info(input)
@@ -113,7 +115,7 @@ public enum Converter {
         defer { try? FileManager.default.removeItem(at: rendered) }
         if !processing.plugins.isEmpty {
             let chain = try PluginChain(effects: processing.plugins, sampleRate: plan.sampleRate, channels: plan.channels,
-                                        keepTails: settings.keepPluginTails)
+                                        keepTails: settings.keepPluginTails, file: input.lastPathComponent, log: pluginLog)
             let (cleanUp, dc) = processing.cleanUpEffects()
             cleanUpDC = dc
             let writer = try FloatFileWriter(url: rendered, sampleRate: plan.sampleRate, channels: plan.channels)

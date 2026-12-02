@@ -52,9 +52,17 @@ struct RecastApp: App {
             CommandGroup(after: .sidebar) {
                 Button(model.showInspector ? "Hide Settings" : "Show Settings") { model.showInspector.toggle() }
                     .keyboardShortcut("i", modifiers: [.command, .option])
+                ShowPluginLogButton()
+                    .keyboardShortcut("l", modifiers: [.command, .option])
                 Divider()
             }
         }
+
+        Window("Plugin Log", id: "plugin-log") {
+            PluginLogView()
+                .environment(model)
+        }
+        .defaultSize(width: 680, height: 420)
     }
 }
 

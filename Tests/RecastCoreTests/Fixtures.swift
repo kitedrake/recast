@@ -143,10 +143,11 @@ enum Fixtures {
     }
 
     @discardableResult
-    static func convert(_ input: URL, _ settings: ConversionSettings, name: String? = nil) throws -> ConversionOutcome {
+    static func convert(_ input: URL, _ settings: ConversionSettings, name: String? = nil,
+                        pluginLog: PluginLog? = nil) throws -> ConversionOutcome {
         let output = input.deletingLastPathComponent()
             .appendingPathComponent(name ?? "\(input.deletingPathExtension().lastPathComponent)-out")
             .appendingPathExtension(settings.format.fileExtension)
-        return try Converter.convert(input: input, to: output, settings: settings)
+        return try Converter.convert(input: input, to: output, settings: settings, pluginLog: pluginLog)
     }
 }

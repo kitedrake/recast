@@ -33,6 +33,7 @@ final class PluginEditors: NSObject, NSWindowDelegate {
         guard !loading.contains(effect.id) else { return }
         loading.insert(effect.id)
         let id = effect.id
+        let started = Date()
         AUAudioUnit.instantiate(with: effect.componentDescription, options: .loadOutOfProcess) { unit, error in
             // Hand the plugin to the main actor; it isn't used on this thread again.
             nonisolated(unsafe) let unit = unit
@@ -43,12 +44,12 @@ final class PluginEditors: NSObject, NSWindowDelegate {
                     PluginEditors.shared.fail(effect, message ?? "It didn't load.")
                     return
                 }
-                PluginEditors.shared.open(effect, unit)
+                PluginEditors.shared.open(effect, unit, loadedIn: Date().timeIntervalSince(started))
             }
         }
     }
 
-    private func open(_ effect: PluginEffect, _ unit: AUAudioUnit) {
+    private func open(_ effect: PluginEffect, _ unit: AUAudioUnit, loadedIn seconds: TimeInterval) {
         if let data = effect.state, let state = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any] {
             unit.fullStateForDocument = state
         }
@@ -57,6 +58,9 @@ final class PluginEditors: NSObject, NSWindowDelegate {
 
             Task { @MainActor in
                 PluginEditors.shared.show(effect, unit, controller ?? NSHostingController(rootView: GenericPluginView(unit: unit)))
+                PluginLog.shared.add(.info, "Opened “\(effect.name)”'s window (loaded in its own process in "
+                                     + String(format: "%.2f s", seconds) + "): "
+                                     + (controller != nil ? "its own controls" : "a slider for each setting, as it has no window of its own"))
             }
         }
     }
@@ -80,6 +84,7 @@ final class PluginEditors: NSObject, NSWindowDelegate {
     }
 
     private func fail(_ effect: PluginEffect, _ message: String) {
+        PluginLog.shared.add(.error, "Couldn't open “\(effect.name)”'s window: \(message) (\(effect.codes))")
         let alert = NSAlert()
         alert.messageText = "Couldn't open “\(effect.name)”"
         alert.informativeText = message
