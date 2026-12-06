@@ -2,12 +2,12 @@ import Foundation
 
 /// The formats Recast writes.
 public enum OutputFormat: String, Codable, CaseIterable, Identifiable, Sendable {
-    case wav, aiff, flac, alac, caf, mp3, aac, vorbis, opus
+    case wav, aiff, flac, alac, caf, mp3, aac, m4b, vorbis, opus, ima4
 
     public var id: String { rawValue }
 
     public static let lossless: [OutputFormat] = [.wav, .aiff, .flac, .alac, .caf]
-    public static let compressed: [OutputFormat] = [.mp3, .aac, .vorbis, .opus]
+    public static let compressed: [OutputFormat] = [.mp3, .aac, .m4b, .vorbis, .opus, .ima4]
 
     public var title: String {
         switch self {
@@ -18,8 +18,10 @@ public enum OutputFormat: String, Codable, CaseIterable, Identifiable, Sendable 
         case .caf: return "CAF"
         case .mp3: return "MP3"
         case .aac: return "AAC"
+        case .m4b: return "M4B Audiobook"
         case .vorbis: return "Ogg Vorbis"
         case .opus: return "Opus"
+        case .ima4: return "IMA ADPCM"
         }
     }
 
@@ -35,6 +37,8 @@ public enum OutputFormat: String, Codable, CaseIterable, Identifiable, Sendable 
         case .aac: return "Compressed. Better than MP3 at the same size."
         case .vorbis: return "Open compressed format, used by games."
         case .opus: return "The best quality at low bit rates."
+        case .m4b: return "AAC for audiobooks. Players remember where you stopped."
+        case .ima4: return "4:1 compressed, quick to decode. For game sounds in Apple apps."
         }
     }
 
@@ -51,8 +55,10 @@ public enum OutputFormat: String, Codable, CaseIterable, Identifiable, Sendable 
         case .caf: return "caf"
         case .mp3: return "mp3"
         case .aac: return "m4a"
+        case .m4b: return "m4b"
         case .vorbis: return "ogg"
         case .opus: return "opus"
+        case .ima4: return "caf"
         }
     }
 
@@ -61,9 +67,15 @@ public enum OutputFormat: String, Codable, CaseIterable, Identifiable, Sendable 
     /// Uncompressed PCM containers, which offer float and 32-bit sample formats.
     public var isPCM: Bool { self == .wav || self == .aiff || self == .caf }
 
+    /// AAC in an .m4a or an .m4b file; both use the AAC settings.
+    public var isAAC: Bool { self == .aac || self == .m4b }
+
+    /// Written as a CAF file, whose info chunk holds tags but no cover art.
+    public var isCAFFile: Bool { self == .caf || self == .ima4 }
+
     public var maxChannels: Int {
         switch self {
-        case .mp3, .opus, .aac: return 2
+        case .mp3, .opus, .aac, .m4b, .ima4: return 2
         case .vorbis, .flac, .alac: return 8
         case .wav, .aiff, .caf: return 32
         }
@@ -72,10 +84,10 @@ public enum OutputFormat: String, Codable, CaseIterable, Identifiable, Sendable 
     /// Sample rates the encoder accepts; nil when any common rate works.
     public var sampleRates: [Double]? {
         switch self {
-        case .mp3, .aac: return [8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000]
+        case .mp3, .aac, .m4b: return [8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000]
         case .vorbis: return [8000, 11025, 16000, 22050, 32000, 44100, 48000]
         case .opus: return [48000]
-        case .wav, .aiff, .caf, .flac, .alac: return nil
+        case .wav, .aiff, .caf, .flac, .alac, .ima4: return nil
         }
     }
 
@@ -85,7 +97,7 @@ public enum OutputFormat: String, Codable, CaseIterable, Identifiable, Sendable 
         case .wav, .aiff, .caf: return [.match, .int16, .int24, .int32, .float32]
         case .flac: return [.match, .int16, .int24]
         case .alac: return [.match, .int16, .int24, .int32]
-        case .mp3, .aac, .vorbis, .opus: return []
+        case .mp3, .aac, .m4b, .vorbis, .opus, .ima4: return []
         }
     }
 

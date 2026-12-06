@@ -162,7 +162,8 @@ enum MP4Tags {
         return Box(type: "data", payload: writer.data)
     }
 
-    static func items(for tags: AudioTags, includeArtwork: Bool) -> [Box] {
+    /// `audiobook` adds the media kind iTunes and Books use for audiobooks (stik 2).
+    static func items(for tags: AudioTags, includeArtwork: Bool, audiobook: Bool = false) -> [Box] {
         var items: [Box] = []
         func text(_ type: String, _ value: String?) {
             guard let value, !value.isEmpty else { return }
@@ -196,6 +197,7 @@ enum MP4Tags {
             items.append(Box(type: "tmpo", children: [dataBox(21, writer.data)]))
         }
         if tags.compilation { items.append(Box(type: "cpil", children: [dataBox(21, Data([1]))])) }
+        if audiobook { items.append(Box(type: "stik", children: [dataBox(21, Data([2]))])) }
         var freeform = tags.extra
         if let isrc = tags.isrc { freeform["ISRC"] = isrc }
         for key in freeform.keys.sorted() {
@@ -211,7 +213,7 @@ enum MP4Tags {
 
     /// Replaces the tags of an M4A file written by Core Audio. Encoder items (gapless info, encoder name) are kept;
     /// chunk offsets are shifted when the audio data has to move.
-    static func write(_ tags: AudioTags, includeArtwork: Bool, to url: URL) throws {
+    static func write(_ tags: AudioTags, includeArtwork: Bool, audiobook: Bool = false, to url: URL) throws {
         let file = try FileReader(url: url)
         let boxes = topLevel(file)
         guard let moovIndex = boxes.firstIndex(where: { $0.type == "moov" }) else { throw ConversionError.encoder("The M4A file has no movie box.") }
@@ -234,7 +236,7 @@ enum MP4Tags {
             let label = String(decoding: name.payload.dropFirstData(4), as: UTF8.self)
             return label == "iTunSMPB" || label == "Encoding Params"
         }
-        ilst.children = items(for: tags, includeArtwork: includeArtwork) + encoderItems
+        ilst.children = items(for: tags, includeArtwork: includeArtwork, audiobook: audiobook) + encoderItems
 
         let mdatOffset = boxes.first(where: { $0.type == "mdat" })?.offset ?? 0
         var head = Data()

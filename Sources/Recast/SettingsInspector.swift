@@ -81,7 +81,7 @@ struct SettingsInspector: View {
                 }
                 Toggle("Joint stereo", isOn: settings.mp3JointStereo)
                     .help("Saves bits on what both channels share. Turn off only for material with very different channels.")
-            case .aac:
+            case .aac, .m4b:
                 Picker("Profile", selection: settings.aacProfile) { ForEach(AACProfile.allCases) { Text($0.title).tag($0) } }
                 Picker("Mode", selection: settings.aacMode) { ForEach(AACMode.allCases) { Text($0.title).tag($0) } }
                 if value.aacMode == .vbr {
@@ -111,6 +111,8 @@ struct SettingsInspector: View {
                 }
             case .opus:
                 bitRatePicker(settings.opusBitrate, [24, 32, 48, 64, 96, 128, 160, 192, 256, 320, 384, 510])
+            case .ima4:
+                EmptyView() // one fixed quality
             }
         } header: {
             Text("Format")
@@ -136,6 +138,10 @@ struct SettingsInspector: View {
             return "libvorbis 1.3.7. Quality 6 is about 192 kbps."
         case .opus:
             return "Apple's Opus encoder in an Ogg file. Opus always plays at 48 kHz, so other rates are resampled."
+        case .m4b:
+            return "Apple's AAC encoder, saved as an .m4b audiobook: Books and audiobook players remember where you stopped. Uses the AAC settings; for speech, 64 kbps or HE-AAC is plenty."
+        case .ima4:
+            return "Apple's IMA ADPCM in a CAF file: a quarter of the size of 16-bit audio, at one fixed quality, mono or stereo. Apple's audio frameworks play it; few other players open it."
         }
     }
 

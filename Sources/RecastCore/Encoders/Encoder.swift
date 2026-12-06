@@ -32,7 +32,7 @@ protocol AudioEncoder: AnyObject {
 enum EncoderFactory {
     static func make(_ setup: EncoderSetup) throws -> AudioEncoder {
         switch setup.format {
-        case .wav, .aiff, .caf, .alac, .aac: return try CoreAudioEncoder(setup)
+        case .wav, .aiff, .caf, .alac, .aac, .m4b, .ima4: return try CoreAudioEncoder(setup)
         case .flac: return try FLACEncoder(setup)
         case .mp3: return try MP3Encoder(setup)
         case .vorbis: return try VorbisEncoder(setup)
@@ -54,7 +54,7 @@ private func pcmFormat(_ common: AVAudioCommonFormat, rate: Double, channels: In
     return AVAudioFormat(commonFormat: common, sampleRate: rate, interleaved: false, channelLayout: layout)
 }
 
-/// WAV, AIFF, CAF, FLAC, Apple Lossless and AAC through ExtAudioFile.
+/// WAV, AIFF, CAF, FLAC, Apple Lossless, AAC (.m4a and .m4b) and IMA ADPCM through ExtAudioFile.
 final class CoreAudioEncoder: AudioEncoder {
     let inputFormat: AVAudioFormat
     private(set) var notes: [String] = []
@@ -102,9 +102,14 @@ final class CoreAudioEncoder: AudioEncoder {
             format.mFormatFlags = losslessFlag(setup.bits ?? 24)
             format.mFramesPerPacket = 4096
             fileType = kAudioFileM4AType
-        case .aac:
+        case .aac, .m4b:
             format.mFormatID = setup.settings.aacProfile == .he ? kAudioFormatMPEG4AAC_HE : kAudioFormatMPEG4AAC
-            fileType = kAudioFileM4AType
+            // An .m4b file is AAC in MP4 with the audiobook brand ("M4B "), which players and Books go by.
+            fileType = setup.format == .m4b ? kAudioFileM4BType : kAudioFileM4AType
+        case .ima4:
+            // Apple's IMA 4:1 in CAF, which records the exact length (AIFF-C rounds it up to 64 frames).
+            format.mFormatID = kAudioFormatAppleIMA4
+            fileType = kAudioFileCAFType
         default:
             throw ConversionError.encoder("Core Audio doesn't write \(setup.format.title).")
         }
@@ -130,7 +135,7 @@ final class CoreAudioEncoder: AudioEncoder {
     }
 
     private func configureCodec(_ file: ExtAudioFileRef) throws {
-        guard setup.format == .aac || setup.format == .flac || setup.format == .alac else { return }
+        guard setup.format.isAAC || setup.format == .flac || setup.format == .alac else { return }
         var converter: AudioConverterRef?
         var size = UInt32(MemoryLayout<AudioConverterRef?>.size)
         guard ExtAudioFileGetProperty(file, kExtAudioFileProperty_AudioConverter, &size, &converter) == noErr, let converter else { return }
@@ -138,7 +143,7 @@ final class CoreAudioEncoder: AudioEncoder {
         var quality = UInt32(kAudioConverterQuality_Max)
         if setup.format == .flac, settings.flacFast { quality = UInt32(kAudioConverterQuality_Min) }
         AudioConverterSetProperty(converter, kAudioConverterCodecQuality, 4, &quality)
-        if setup.format == .aac {
+        if setup.format.isAAC {
             var mode: UInt32
             switch settings.aacMode {
             case .cbr: mode = kAudioCodecBitRateControlMode_Constant
@@ -180,7 +185,7 @@ final class CoreAudioEncoder: AudioEncoder {
 
     func finish() throws {
         guard let file else { return }
-        if setup.format == .caf, !setup.tags.isEmpty {
+        if setup.format.isCAFFile, !setup.tags.isEmpty {
             var audioFile: AudioFileID?
             var size = UInt32(MemoryLayout<AudioFileID?>.size)
             if ExtAudioFileGetProperty(file, kExtAudioFileProperty_AudioFile, &size, &audioFile) == noErr, let audioFile {

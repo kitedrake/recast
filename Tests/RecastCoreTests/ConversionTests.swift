@@ -91,6 +91,8 @@ final class ConversionTests: XCTestCase {
             (.mp3, Fixtures.settings(.mp3) { $0.mp3Mode = .vbr; $0.mp3VBRQuality = 2 }, 0.97),
             (.aac, Fixtures.settings(.aac), 0.98),
             (.aac, Fixtures.settings(.aac) { $0.aacMode = .vbr }, 0.97),
+            (.m4b, Fixtures.settings(.m4b) { $0.aacBitrate = 64 }, 0.97),
+            (.ima4, Fixtures.settings(.ima4), 0.98),
             (.vorbis, Fixtures.settings(.vorbis), 0.97),
             (.opus, Fixtures.settings(.opus), 0.97),
         ]
@@ -106,7 +108,7 @@ final class ConversionTests: XCTestCase {
             let (lag, correlation) = Fixtures.alignment(reference[0], decoded[0])
             XCTAssertGreaterThan(correlation, minimum, "\(format) #\(index) correlation (lag \(lag))")
             // Gapless: no added delay where the container records the encoder's priming.
-            if format == .aac || format == .opus { XCTAssertLessThanOrEqual(abs(lag), 2, "\(format) is offset by \(lag) samples") }
+            if format.isAAC || format == .opus || format == .ima4 { XCTAssertLessThanOrEqual(abs(lag), 2, "\(format) is offset by \(lag) samples") }
             print("\(format) #\(index): lag \(lag), correlation \(correlation), \(outcome.bytes) bytes")
         }
     }
@@ -211,7 +213,7 @@ final class ConversionTests: XCTestCase {
             XCTAssertEqual(tags.year, "2024", "\(format) year")
             XCTAssertEqual(tags.track, 3, "\(format) track")
             XCTAssertEqual(tags.genre, expected.genre, "\(format) genre")
-            guard format != .caf else {
+            guard !format.isCAFFile else {
                 XCTAssertTrue(outcome.notes.contains { $0.contains("cover art") })
                 continue
             }
@@ -229,6 +231,60 @@ final class ConversionTests: XCTestCase {
         // Without tags.
         let bare = try Fixtures.convert(source, Fixtures.settings(.mp3) { $0.copyTags = false }, name: "bare")
         XCTAssertTrue(TagIO.read(bare.output).isEmpty)
+    }
+
+    func testAudiobookAndADPCMFiles() throws {
+        let folder = try Fixtures.folder()
+        let (source, _) = try taggedSource(folder, seconds: 1)
+
+        // M4B: AAC with the audiobook brand and media kind, which Same as Source keeps.
+        let book = try Fixtures.convert(source, Fixtures.settings(.m4b) { $0.aacBitrate = 64 }, name: "book")
+        XCTAssertEqual(book.output.pathExtension, "m4b")
+        let head = try FileHandle(forReadingFrom: book.output).read(upToCount: 12) ?? Data()
+        XCTAssertEqual(String(decoding: head.suffix(4), as: UTF8.self), "M4B ")
+        XCTAssertTrue(try AudioProbe.info(book.output).isAudiobook)
+        XCTAssertEqual(try AudioProbe.info(book.output).formatName, "AAC")
+        XCTAssertEqual(MP4Tags.read(try FileReader(url: book.output)).title, Fixtures.tags.title)
+        let ilst = try Data(contentsOf: book.output)
+        XCTAssertNotNil(ilst.range(of: Data("stik".utf8)), "M4B media kind missing")
+        let untagged = try Fixtures.convert(source, Fixtures.settings(.m4b) { $0.copyTags = false }, name: "book-bare")
+        XCTAssertNotNil(try Data(contentsOf: untagged.output).range(of: Data("stik".utf8)), "M4B media kind missing without tags")
+        XCTAssertTrue(TagIO.read(untagged.output).isEmpty)
+        let m4a = try Fixtures.convert(source, Fixtures.settings(.aac), name: "song")
+        XCTAssertFalse(try AudioProbe.info(m4a.output).isAudiobook)
+        XCTAssertNil(try Data(contentsOf: m4a.output).range(of: Data("stik".utf8)), "M4A shouldn't be marked as an audiobook")
+
+        var same = ConversionSettings()
+        same.keepFormat = true
+        let keptBook = try Converter.convert(input: book.output, to: folder.appendingPathComponent("book again.m4b"), settings: same)
+        XCTAssertTrue(try AudioProbe.info(keptBook.output).isAudiobook)
+        XCTAssertTrue(keptBook.notes.contains { $0.hasPrefix("Encoded as M4B Audiobook again at ") }, "\(keptBook.notes)")
+        XCTAssertEqual(same.outputFormat(for: try AudioProbe.info(book.output)), .m4b)
+        XCTAssertEqual(same.outputFormat(for: try AudioProbe.info(m4a.output)), .aac)
+        XCTAssertEqual(OutputPlanner.plannedURL(for: book.output, sourceRoot: nil, settings: same, tags: AudioTags()).pathExtension, "m4b")
+
+        // IMA ADPCM: Apple's IMA 4:1 in a CAF file, a quarter of the size of 16-bit audio, exact length.
+        let ima = try Fixtures.convert(source, Fixtures.settings(.ima4), name: "sfx")
+        XCTAssertEqual(ima.output.pathExtension, "caf")
+        let info = try AudioProbe.info(ima.output)
+        XCTAssertEqual(info.formatName, "IMA 4:1")
+        XCTAssertEqual(info.frames, 44100)
+        XCTAssertFalse(info.isLossless)
+        // 34 bytes per 64 frames per channel: 374.85 kbps for 44.1 kHz stereo, against 1411 kbps for 16-bit.
+        XCTAssertEqual(Double(info.bitRate ?? 0), 44100.0 * 2 * 34 * 8 / 64, accuracy: 1000)
+        XCTAssertEqual(same.outputFormat(for: info), .ima4)
+        let keptIMA = try Converter.convert(input: ima.output, to: folder.appendingPathComponent("sfx again.caf"), settings: same)
+        XCTAssertEqual(try AudioProbe.info(keptIMA.output).formatName, "IMA 4:1")
+        XCTAssertTrue(keptIMA.notes.contains("Encoded as IMA ADPCM again: each new encoding loses a little quality."), "\(keptIMA.notes)")
+
+        // Both hold two channels at most: a 5.1 source is mixed down, with a note.
+        let surround = folder.appendingPathComponent("surround.wav")
+        try Fixtures.writePCM(Fixtures.signal(frames: 4410, channels: 6, rate: 44100), rate: 44100, bits: 24, to: surround)
+        for format in [OutputFormat.m4b, .ima4] {
+            let mixed = try Fixtures.convert(surround, Fixtures.settings(format), name: "surround-\(format.rawValue)")
+            XCTAssertEqual(try AudioProbe.info(mixed.output).channels, 2, "\(format)")
+            XCTAssertTrue(mixed.notes.contains { $0.contains("Mixed down to stereo") }, "\(format): \(mixed.notes)")
+        }
     }
 
     func testLargeArtworkMovesM4AAudio() throws {

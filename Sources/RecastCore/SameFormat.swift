@@ -9,10 +9,11 @@ extension AudioFileInfo {
         case "CAF": return .caf
         case "FLAC": return .flac
         case "Apple Lossless": return .alac
-        case "AAC", "HE-AAC", "HE-AAC v2": return .aac
+        case "AAC", "HE-AAC", "HE-AAC v2": return isAudiobook ? .m4b : .aac
         case "MP3": return .mp3
         case "Ogg Vorbis": return .vorbis
         case "Opus": return .opus
+        case "IMA 4:1": return .ima4
         default: return nil
         }
     }
@@ -52,7 +53,7 @@ extension ConversionSettings {
                 settings.mp3Mode = .cbr
                 settings.mp3Bitrate = rate
             }
-        case .aac:
+        case .aac, .m4b:
             settings.aacProfile = info.formatName.hasPrefix("HE-AAC") ? .he : .lc
             let rates = settings.aacProfile == .he ? [24, 32, 40, 48, 56, 64, 80] : [64, 80, 96, 112, 128, 160, 192, 224, 256, 288, 320]
             if let rate = nearest(rates) {
@@ -66,8 +67,12 @@ extension ConversionSettings {
             }
         case .opus:
             if kbps > 0 { settings.opusBitrate = min(510, max(6, kbps)) }
+        case .ima4:
+            break // one fixed quality
         }
-        if !settings.format.isLossless {
+        if settings.format == .ima4 {
+            notes.append("Encoded as IMA ADPCM again: each new encoding loses a little quality.")
+        } else if !settings.format.isLossless {
             let quality = settings.qualitySummary
             notes.append("Encoded as \(settings.format.title) again at \(quality.prefix(1).lowercased() + quality.dropFirst()): each new encoding loses a little quality.")
         }

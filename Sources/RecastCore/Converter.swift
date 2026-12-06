@@ -240,7 +240,8 @@ public enum Converter {
                 notes.append("\(overs) samples go over full scale and may distort when played. Lower the level, or use Match loudness or the limiter.")
             }
             if needsDither { notes.append(settings.noiseShaping && quantizer?.shaping == true ? "Dithered to \(bits)-bit with noise shaping." : "Dithered to \(bits)-bit.") }
-            if settings.copyTags, !tags.isEmpty {
+            // M4B files always get their audiobook media kind, even without other tags.
+            if (settings.copyTags && !tags.isEmpty) || settings.format == .m4b {
                 try TagIO.writeAfterEncoding(tags, includeArtwork: settings.copyArtwork, format: settings.format, to: temporary)
             }
             if settings.keepFileDates, let attributes = try? FileManager.default.attributesOfItem(atPath: input.path) {

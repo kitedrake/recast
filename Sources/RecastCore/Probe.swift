@@ -14,6 +14,8 @@ public struct AudioFileInfo: Sendable, Equatable {
     public var frames: Int64
     public var bitRate: Int?
     public var fileSize: Int64
+    /// An .m4b file (MP4 with the audiobook brand).
+    public var isAudiobook = false
 
     public var duration: Double { sampleRate > 0 ? Double(frames) / sampleRate : 0 }
 
@@ -104,7 +106,7 @@ public enum AudioProbe {
         if rate == 0, seconds > 0 { rate = Int(Double(fileSize) * 8 / seconds) }
         return AudioFileInfo(formatName: formatName(id: id, fileType: fileType), sampleRate: format.mSampleRate,
                              channels: Int(format.mChannelsPerFrame), bitDepth: bitDepth, isFloat: isFloat, isLossless: lossless,
-                             frames: frames, bitRate: rate, fileSize: fileSize)
+                             frames: frames, bitRate: rate, fileSize: fileSize, isAudiobook: fileType == kAudioFileM4BType)
     }
 
     static func openFile(_ url: URL) throws -> ExtAudioFileRef {

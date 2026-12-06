@@ -70,8 +70,10 @@ On current macOS, right-clicking the app and choosing **Open** no longer skips t
 | CAF | Core Audio | 16, 24, 32-bit, 32-bit float | Core Audio's info chunk (no cover art) |
 | MP3 | LAME 3.100 | constant, average or variable bit rate (V0–V9), joint stereo | ID3v2.4 with cover art; LAME/Xing header for length and gapless playback |
 | AAC (.m4a) | Core Audio | AAC-LC or HE-AAC; constant, average, constrained-variable or variable (quality) | iTunes tags and cover art |
+| M4B audiobook (.m4b) | Core Audio | the AAC options; the quality menu offers speech rates (128 to 32 kbps, HE-AAC) | iTunes tags, cover art and the audiobook media kind |
 | Ogg Vorbis | libvorbis 1.3.7 | quality −1 to 10, or average bit rate | Vorbis comments, cover art as METADATA_BLOCK_PICTURE |
 | Opus (.opus) | Core Audio's Opus encoder, Ogg pages by libogg | 6–510 kbps | OpusTags, cover art as METADATA_BLOCK_PICTURE |
+| IMA ADPCM (.caf) | Core Audio | one fixed quality (4:1), mono or stereo | Core Audio's info chunk (no cover art) |
 
 Anything macOS can decode can be converted: WAV/BWF/RF64/Wave64, AIFF, CAF, FLAC, Apple Lossless, MP3, MP2,
 AAC/HE-AAC, Ogg Vorbis, Opus, AC-3/E-AC-3, AMR, Sound Designer II, µ-law and A-law. Tags are read from ID3v2.2–2.4
@@ -82,10 +84,11 @@ numbers, comment, lyrics, copyright, ISRC, grouping, BPM, compilation, cover art
 
 ### Sound
 
-- **Sample rate**: Core Audio's mastering-quality converter. Formats with fixed rates (MP3, AAC, Vorbis up to
+- **Sample rate**: Core Audio's mastering-quality converter. Formats with fixed rates (MP3, AAC, M4B, Vorbis up to
   48 kHz; Opus always 48 kHz) use the closest allowed rate of the same family (88.2 kHz → 44.1 kHz) and say so.
 - **Channels**: same as source, mono (average) or stereo. Surround is mixed down with ITU levels (centre and
-  surrounds at −3 dB, LFE left out) assuming WAV channel order. MP3, AAC and Opus hold two channels at most.
+  surrounds at −3 dB, LFE left out) assuming WAV channel order. MP3, AAC, M4B, Opus and IMA ADPCM hold two
+  channels at most.
 - **Bit depth**: rounding to fewer bits uses TPDF dither (optionally with 3-tap noise shaping at 44.1/48 kHz).
   Dither is skipped when nothing changes, so a 16-bit WAV → FLAC → WAV round trip is bit-exact.
 - **Volume**: match loudness (EBU R128 / ITU-R BS.1770-4, measured on the processed signal) with a true-peak limit,
@@ -169,8 +172,9 @@ Its settings are saved with Recast's settings and presets, and taken from open p
 
 **Same as Source** keeps each file's format instead of converting: lossless files keep their bit depth, compressed
 files are encoded again at about their bit rate (and lose a little quality, as any re-encoding does; the row says
-so). Files in a format Recast doesn't write are saved as WAV (Wave64, AU, Sound Designer II) or FLAC (MP2, AC-3
-and the rest). Next to the originals, the new files get a number ("Song 2.mp3").
+so). Audiobooks (.m4b) stay audiobooks, and IMA 4:1 files (CAF or AIFF-C) become IMA ADPCM in CAF. Files in a
+format Recast doesn't write are saved as WAV (Wave64, AU, Sound Designer II) or FLAC (MP2, AC-3 and the rest). Next to
+the originals, the new files get a number ("Song 2.mp3").
 
 Built-in presets for processing: **Loudness Fix** (same format, −14 LUFS, limiter), **Voice Clean-up** (MP3 mono,
 80 Hz high-pass, trimmed, −16 LUFS, limiter) and **Game Sounds** (16-bit WAV at 48 kHz, trimmed and aligned for
@@ -256,7 +260,8 @@ The tests generate their own audio in temporary folders (deleted afterwards; `RE
 them) and check: bit-exact lossless round trips in every lossless format, dither noise levels, compressed formats
 against the source (correlation and alignment), resampling, channel mixing, loudness measurement against the
 BS.1770 reference tone and normalization, clipping reports, tags and cover art through every format, M4A chunk
-offsets when large cover art moves the audio, very short files, file naming and collisions, and settings storage.
+offsets when large cover art moves the audio, M4B files (audiobook brand and media kind, kept by Same as Source) and
+IMA ADPCM (exact length, a quarter of the 16-bit size), very short files, file naming and collisions, and settings storage.
 Processing tests check trimming to the exact sample, fade curves and added silence, filter response at and around
 the set frequency, DC offset removal, swapping and inverting, aligning for layering (a thump that swings down and
 the same thump turned over come out identical, starting on the zero crossing; Invert polarity; swells left alone),
@@ -275,7 +280,10 @@ plugin log's lines for each file.
   files under 16 samples are valid FLAC but macOS can't open them.
 - When macOS decodes Ogg Vorbis written by Recast, the audio comes out 128 samples (3 ms) early. The files come
   straight from libvorbis; other players haven't been checked.
-- CAF files get no cover art (Core Audio's info chunk has no field for it). WAV tags are skipped for RF64 files.
+- CAF files, IMA ADPCM included, get no cover art (Core Audio's info chunk has no field for it). WAV tags are skipped
+  for RF64 files.
+- M4B files get no chapters. IMA ADPCM is Apple's IMA 4:1 in CAF, which Apple's audio frameworks play; the
+  Microsoft IMA ADPCM in WAV files that many game engines expect isn't written.
 - If `libmp3lame.dylib` is missing from the app, macOS won't start it (the library is linked, not loaded on
   demand).
 - Audio Units only: effects, not instruments or format converters (time stretch, pitch). VST3 plugins aren't

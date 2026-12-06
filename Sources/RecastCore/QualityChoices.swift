@@ -61,6 +61,22 @@ extension OutputFormat {
                                    apply: { $0.aacProfile = .he; $0.aacMode = .constrainedVBR; $0.aacBitrate = 64 },
                                    matches: { $0.aacProfile == .he && $0.aacMode == .constrainedVBR && $0.aacBitrate == 64 })
             return lc + [he]
+        case .m4b:
+            // Audiobooks are mostly speech: smaller rates than for music.
+            let lc = [(128, "Music and full-cast productions"), (96, ""), (64, "Speech")].map { rate, detail in
+                QualityChoice(id: "m4b\(rate)", title: "\(rate) kbps", detail: detail,
+                              apply: { $0.aacProfile = .lc; $0.aacMode = .constrainedVBR; $0.aacBitrate = rate },
+                              matches: { $0.aacProfile == .lc && $0.aacMode == .constrainedVBR && $0.aacBitrate == rate })
+            }
+            let he = [(48, "Speech, smaller files"), (32, "Smallest, best in mono")].map { rate, detail in
+                QualityChoice(id: "m4bhe\(rate)", title: "\(rate) kbps HE-AAC", detail: detail,
+                              apply: { $0.aacProfile = .he; $0.aacMode = .constrainedVBR; $0.aacBitrate = rate },
+                              matches: { $0.aacProfile == .he && $0.aacMode == .constrainedVBR && $0.aacBitrate == rate })
+            }
+            return lc + he
+        case .ima4:
+            return [QualityChoice(id: "ima4", title: "4:1", detail: "IMA ADPCM has one quality: a quarter of the size of 16-bit audio",
+                                  apply: { _ in }, matches: { _ in true })]
         case .vorbis:
             return [(10.0, "about 500 kbps"), (8.0, "about 256 kbps"), (6.0, "about 192 kbps"), (5.0, "about 160 kbps"), (3.0, "about 112 kbps")].map { quality, size in
                 QualityChoice(id: "q\(Int(quality))", title: "Quality \(Int(quality))", detail: size,
@@ -89,7 +105,7 @@ extension ConversionSettings {
             case .abr: return "Average \(mp3Bitrate) kbps"
             case .vbr: return "Variable, V\(mp3VBRQuality)"
             }
-        case .aac:
+        case .aac, .m4b:
             let profile = aacProfile == .he ? " HE-AAC" : ""
             switch aacMode {
             case .vbr: return "Variable, \(Self.aacQualityName(aacVBRQuality))\(profile)"
@@ -101,6 +117,8 @@ extension ConversionSettings {
             return vorbisMode == .quality ? "Quality \(Self.trimmed(vorbisQuality))" : "Average \(vorbisBitrate) kbps"
         case .opus:
             return "\(opusBitrate) kbps"
+        case .ima4:
+            return "4:1"
         }
     }
 

@@ -11,12 +11,12 @@ enum CommandLineTool {
       Recast --list-au
       Recast --self-test FOLDER
 
-    Formats: wav aiff flac alac caf mp3 aac vorbis opus, or same (each file keeps its format)
+    Formats: wav aiff flac alac caf mp3 aac m4b vorbis opus ima4, or same (each file keeps its format)
     Options:
       --out FOLDER            write into FOLDER (default: next to each original)
       --preset NAME           start from a built-in preset (name or start of it)
-      --bitrate KBPS          MP3, AAC, Opus, or Vorbis (average bit rate)
-      --vbr LEVEL             MP3 V0–V9, AAC quality 0–127, Vorbis quality -1–10
+      --bitrate KBPS          MP3, AAC and M4B, Opus, or Vorbis (average bit rate)
+      --vbr LEVEL             MP3 V0–V9, AAC and M4B quality 0–127, Vorbis quality -1–10
       --bits 16|24|32|float   PCM and lossless bit depth
       --rate HZ               sample rate
       --mono | --stereo       channels
@@ -200,7 +200,7 @@ enum CommandLineTool {
             settings.mp3Bitrate = bitrate; settings.aacBitrate = bitrate; settings.opusBitrate = bitrate; settings.vorbisBitrate = bitrate
             if settings.format == .mp3, settings.mp3Mode == .vbr { settings.mp3Mode = .cbr }
             if settings.format == .vorbis { settings.vorbisMode = .bitrate }
-            if settings.format == .aac, settings.aacMode == .vbr { settings.aacMode = .constrainedVBR }
+            if settings.format.isAAC, settings.aacMode == .vbr { settings.aacMode = .constrainedVBR }
         }
         if let vbr {
             settings.mp3Mode = .vbr; settings.mp3VBRQuality = Int(vbr)

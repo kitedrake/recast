@@ -45,8 +45,9 @@ enum SelfTest {
                     let read = TagIO.read(outcome.output)
                     expect(read.title == "Self Test", "\(format.title): title not copied")
                     expect(read.track == 1, "\(format.title): track number not copied")
-                    if format != .caf { expect(read.artwork?.data == tags.artwork?.data, "\(format.title): cover art not copied") }
+                    if !format.isCAFFile { expect(read.artwork?.data == tags.artwork?.data, "\(format.title): cover art not copied") }
                     if format.isLossless { expect(try decode(outcome.output) == samples, "\(format.title): audio isn't bit-exact") }
+                    if format == .m4b { expect(info.isAudiobook, "\(format.title): not saved as an audiobook file") }
                     print("ok \(format.title): \(info.summary), \(outcome.bytes) bytes")
                 } catch {
                     failures.append("\(format.title): \(error.localizedDescription)")

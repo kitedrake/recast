@@ -67,9 +67,10 @@ public enum TagIO {
         switch format {
         case .flac: try FLACTags.write(tags, includeArtwork: includeArtwork, to: url)
         case .aac, .alac: try MP4Tags.write(tags, includeArtwork: includeArtwork, to: url)
+        case .m4b: try MP4Tags.write(tags, includeArtwork: includeArtwork, audiobook: true, to: url)
         case .wav: try ChunkTags.writeWAV(tags, includeArtwork: includeArtwork, to: url)
         case .aiff: try ChunkTags.writeAIFF(tags, includeArtwork: includeArtwork, to: url)
-        case .caf, .mp3, .vorbis, .opus: break // written by the encoder
+        case .caf, .ima4, .mp3, .vorbis, .opus: break // written by the encoder
         }
     }
 }
@@ -81,7 +82,8 @@ extension TagIO {
         case "wav", "wave": try ChunkTags.writeWAV(tags, includeArtwork: includeArtwork, to: url)
         case "aif", "aiff", "aifc": try ChunkTags.writeAIFF(tags, includeArtwork: includeArtwork, to: url)
         case "flac": try FLACTags.write(tags, includeArtwork: includeArtwork, to: url)
-        case "m4a", "m4b", "mp4": try MP4Tags.write(tags, includeArtwork: includeArtwork, to: url)
+        case "m4a", "mp4": try MP4Tags.write(tags, includeArtwork: includeArtwork, to: url)
+        case "m4b": try MP4Tags.write(tags, includeArtwork: includeArtwork, audiobook: true, to: url)
         default: throw ConversionError.encoder("Recast can't add tags to .\(url.pathExtension) files after the fact.")
         }
     }
