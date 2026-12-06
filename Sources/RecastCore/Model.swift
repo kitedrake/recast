@@ -94,7 +94,7 @@ public enum OutputFormat: String, Codable, CaseIterable, Identifiable, Sendable 
     /// The bit depths offered for this format (`.match` keeps the source's).
     public var bitDepths: [BitDepth] {
         switch self {
-        case .wav, .aiff, .caf: return [.match, .int16, .int24, .int32, .float32]
+        case .wav, .aiff, .caf: return [.match, .int16, .int24, .int32, .float32, .ulaw, .alaw]
         case .flac: return [.match, .int16, .int24]
         case .alac: return [.match, .int16, .int24, .int32]
         case .mp3, .aac, .m4b, .vorbis, .opus, .ima4: return []
@@ -117,7 +117,11 @@ public enum OutputFormat: String, Codable, CaseIterable, Identifiable, Sendable 
 
 public enum BitDepth: String, Codable, CaseIterable, Identifiable, Sendable {
     case match, int16, int24, int32, float32
+    /// 8-bit companded telephone audio (G.711) in WAV, AIFF-C or CAF.
+    case ulaw, alaw
     public var id: String { rawValue }
+
+    public var isCompanded: Bool { self == .ulaw || self == .alaw }
 
     public var title: String {
         switch self {
@@ -126,6 +130,8 @@ public enum BitDepth: String, Codable, CaseIterable, Identifiable, Sendable {
         case .int24: return "24-bit"
         case .int32: return "32-bit"
         case .float32: return "32-bit float"
+        case .ulaw: return "8-bit µ-law"
+        case .alaw: return "8-bit A-law"
         }
     }
 
@@ -136,6 +142,7 @@ public enum BitDepth: String, Codable, CaseIterable, Identifiable, Sendable {
         case .int24: return 24
         case .int32: return 32
         case .float32: return 32
+        case .ulaw, .alaw: return 8
         }
     }
 }
@@ -224,9 +231,35 @@ public enum AACMode: String, Codable, CaseIterable, Identifiable, Sendable {
 }
 
 public enum AACProfile: String, Codable, CaseIterable, Identifiable, Sendable {
-    case lc, he
+    case lc, he, heV2
     public var id: String { rawValue }
-    public var title: String { self == .lc ? "AAC-LC" : "HE-AAC" }
+
+    public var title: String {
+        switch self {
+        case .lc: return "AAC-LC"
+        case .he: return "HE-AAC"
+        case .heV2: return "HE-AAC v2"
+        }
+    }
+
+    /// The bit rates offered (kbps); the encoder uses the nearest it allows for the file's rate and channels.
+    public var bitRates: [Int] {
+        switch self {
+        case .lc: return [64, 80, 96, 112, 128, 160, 192, 224, 256, 288, 320]
+        case .he: return [24, 32, 40, 48, 56, 64, 80]
+        case .heV2: return [20, 24, 28, 32, 40, 48]
+        }
+    }
+
+    /// The profile Apple's encoder can use for this audio: HE-AAC v2 needs stereo at 32 kHz or more, HE-AAC 16 kHz or
+    /// more. Falls back one step at a time.
+    public func usable(sampleRate: Double, channels: Int) -> AACProfile {
+        switch self {
+        case .heV2 where channels == 2 && sampleRate >= 32000: return .heV2
+        case .heV2, .he: return sampleRate >= 16000 ? .he : .lc
+        case .lc: return .lc
+        }
+    }
 }
 
 public enum VorbisMode: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -243,6 +276,8 @@ public struct ConversionSettings: Codable, Equatable, Sendable {
 
     // Lossless and PCM
     public var pcmDepth: BitDepth = .match
+    /// WAV files get a Broadcast WAV (bext) chunk; files that have one keep it either way.
+    public var broadcastWAV = false
     public var flacDepth: BitDepth = .match
     public var flacFast = false
     public var alacDepth: BitDepth = .match
@@ -371,6 +406,9 @@ public struct ConversionSettings: Codable, Equatable, Sendable {
         return trim.trimsEnd ? .both : .start
     }
 
+    /// Whether the output keeps every sample exactly (before any processing): lossless formats, except µ-law and A-law.
+    public var writesLossless: Bool { format.isLossless && !(format.isPCM && pcmDepth.isCompanded) }
+
     /// Whether DC offset is removed: aligning for layering always removes it.
     public var removesDCOffset: Bool { removeDC || alignForLayering }
 
@@ -466,6 +504,9 @@ public struct Preset: Codable, Identifiable, Equatable, Sendable {
                 $0.format = .wav; $0.pcmDepth = .int16; $0.sampleRate = 48000
                 $0.removeDC = true; $0.trim = .both; $0.trimThreshold = -60; $0.alignForLayering = true; $0.fadeOutMS = 10
                 $0.volume = .peak; $0.peakTarget = -1
+            },
+            make("6A1C1F00-0000-4000-8000-00000000000C", "Phone System (WAV, µ-law, 8 kHz, mono)") {
+                $0.format = .wav; $0.pcmDepth = .ulaw; $0.sampleRate = 8000; $0.channels = .mono
             },
         ]
     }()

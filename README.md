@@ -63,13 +63,13 @@ On current macOS, right-clicking the app and choosing **Open** no longer skips t
 
 | Format | Written by | Options | Tags written |
 | --- | --- | --- | --- |
-| WAV | Core Audio | 16, 24, 32-bit, 32-bit float; RF64 above 4 GB | LIST/INFO and an ID3v2.3 chunk (cover art) |
-| AIFF | Core Audio | 16, 24, 32-bit; 32-bit float as AIFF-C | name/author/copyright/annotation and an ID3v2.3 chunk (cover art) |
+| WAV | Core Audio | 16, 24, 32-bit, 32-bit float, 8-bit µ-law or A-law; RF64 above 4 GB; Broadcast WAV | LIST/INFO and an ID3v2.3 chunk (cover art); bext for Broadcast WAV |
+| AIFF | Core Audio | 16, 24, 32-bit; 32-bit float, µ-law and A-law as AIFF-C | name/author/copyright/annotation and an ID3v2.3 chunk (cover art) |
 | FLAC | Core Audio | 16, 24-bit; faster or smaller | Vorbis comments and a picture block |
 | Apple Lossless (.m4a) | Core Audio | 16, 24, 32-bit | iTunes tags and cover art |
-| CAF | Core Audio | 16, 24, 32-bit, 32-bit float | Core Audio's info chunk (no cover art) |
+| CAF | Core Audio | 16, 24, 32-bit, 32-bit float, µ-law, A-law | Core Audio's info chunk (no cover art) |
 | MP3 | LAME 3.100 | constant, average or variable bit rate (V0–V9), joint stereo | ID3v2.4 with cover art; LAME/Xing header for length and gapless playback |
-| AAC (.m4a) | Core Audio | AAC-LC or HE-AAC; constant, average, constrained-variable or variable (quality) | iTunes tags and cover art |
+| AAC (.m4a) | Core Audio | AAC-LC, HE-AAC or HE-AAC v2; constant, average, constrained-variable or variable (quality) | iTunes tags and cover art |
 | M4B audiobook (.m4b) | Core Audio | the AAC options; the quality menu offers speech rates (128 to 32 kbps, HE-AAC) | iTunes tags, cover art and the audiobook media kind |
 | Ogg Vorbis | libvorbis 1.3.7 | quality −1 to 10, or average bit rate | Vorbis comments, cover art as METADATA_BLOCK_PICTURE |
 | Opus (.opus) | Core Audio's Opus encoder, Ogg pages by libogg | 6–510 kbps | OpusTags, cover art as METADATA_BLOCK_PICTURE |
@@ -81,6 +81,20 @@ and ID3v1, Vorbis comments (FLAC, Ogg), iTunes MP4 tags, WAV INFO/ID3 chunks, AI
 The common fields carry across (title, artist, album, album artist, composer, genre, date, track and disc
 numbers, comment, lyrics, copyright, ISRC, grouping, BPM, compilation, cover art) plus any other text tags
 (MusicBrainz IDs, ReplayGain…). ReplayGain and iTunNORM values are dropped when Recast changes the level.
+
+- **µ-law and A-law** (G.711) are 8-bit telephone formats, usually at 8 kHz mono (the **Phone System** preset). They
+  take no dither, and Broadcast WAV doesn't apply to them.
+- **HE-AAC v2** adds parametric stereo to HE-AAC, for stereo at about 20–48 kbps. Apple's encoder needs stereo at
+  32 kHz or more for it, and HE-AAC needs 16 kHz or more; other files step down to HE-AAC or AAC-LC, and the row says so.
+- **Broadcast WAV** adds a bext chunk (EBU Tech 3285 version 2) to every WAV file: the title as description, "Recast"
+  as originator, the date and time it was made, the loudness fields (integrated loudness, loudness range, maximum true
+  peak, momentary and short-term loudness, measured while encoding) and a coding history line such as
+  `A=PCM,F=48000,W=24,M=stereo,T=Recast 0.3.0`. Fields that don't apply, such as short-term loudness and loudness
+  range for a file under 3 s, are left empty (0x7FFF). Files that already have a bext chunk keep it whether or not the
+  setting is on: its description, originator, reference, date and UMID stay, the time reference follows a new sample
+  rate and any trimming or silence added at the start, the loudness is measured again and the coding history gets a
+  new line. The chunk goes into the filler Core Audio leaves before the audio, so it comes first and the file doesn't
+  grow; the text fields are ASCII, as the format asks (accents are dropped).
 
 ### Sound
 
@@ -178,7 +192,8 @@ the originals, the new files get a number ("Song 2.mp3").
 
 Built-in presets for processing: **Loudness Fix** (same format, −14 LUFS, limiter), **Voice Clean-up** (MP3 mono,
 80 Hz high-pass, trimmed, −16 LUFS, limiter) and **Game Sounds** (16-bit WAV at 48 kHz, trimmed and aligned for
-layering, a short fade-out, peaks at −1 dB).
+layering, a short fade-out, peaks at −1 dB). **Phone System** saves 8 kHz mono µ-law WAV files for phone and voicemail
+systems.
 
 ## Build and run
 
@@ -206,6 +221,8 @@ build/Recast.app/Contents/MacOS/Recast --convert FILE|FOLDER… --format mp3 [--
 build/Recast.app/Contents/MacOS/Recast --convert ~/Music/Album --preset podcast --out ~/Desktop/Episodes
 build/Recast.app/Contents/MacOS/Recast --convert ~/Takes --format same --trim -55 --highpass 80 --loudness -16 --limit -1 --out ~/Desktop/Clean
 build/Recast.app/Contents/MacOS/Recast --convert ~/SFX/Impacts --format wav --bits 16 --trim -60 --align --peak -1 --out ~/Desktop/Layers
+build/Recast.app/Contents/MacOS/Recast --convert ~/Masters --format wav --bwf --loudness -23 --limit -1 --out ~/Desktop/Broadcast
+build/Recast.app/Contents/MacOS/Recast --convert ~/Prompts --preset phone --out ~/Desktop/Phone
 build/Recast.app/Contents/MacOS/Recast --list-au          # installed Audio Unit effects
 build/Recast.app/Contents/MacOS/Recast --convert ~/Stems --format wav --au "AUNBandEQ" --au-preset Tilt.aupreset --au "Apple: AUReverb2" --keep-tails
 build/Recast.app/Contents/MacOS/Recast --info FILE…        # format, loudness, true peak and tags
@@ -261,7 +278,11 @@ them) and check: bit-exact lossless round trips in every lossless format, dither
 against the source (correlation and alignment), resampling, channel mixing, loudness measurement against the
 BS.1770 reference tone and normalization, clipping reports, tags and cover art through every format, M4A chunk
 offsets when large cover art moves the audio, M4B files (audiobook brand and media kind, kept by Same as Source) and
-IMA ADPCM (exact length, a quarter of the 16-bit size), very short files, file naming and collisions, and settings storage.
+IMA ADPCM (exact length, a quarter of the 16-bit size), HE-AAC v2 and the steps down when it can't be used, µ-law
+and A-law in WAV, AIFF-C and CAF (error level, Same as Source re-encoding without change, the phone preset), Broadcast
+WAV (the chunk before the audio without growing the file, its fields, loudness matching a measurement of the result,
+a source's chunk kept with its time reference moved, the end of the file when there's no filler), loudness range
+against EBU Tech 3342's first test, very short files, file naming and collisions, and settings storage.
 Processing tests check trimming to the exact sample, fade curves and added silence, filter response at and around
 the set frequency, DC offset removal, swapping and inverting, aligning for layering (a thump that swings down and
 the same thump turned over come out identical, starting on the zero crossing; Invert polarity; swells left alone),
@@ -281,7 +302,7 @@ plugin log's lines for each file.
 - When macOS decodes Ogg Vorbis written by Recast, the audio comes out 128 samples (3 ms) early. The files come
   straight from libvorbis; other players haven't been checked.
 - CAF files, IMA ADPCM included, get no cover art (Core Audio's info chunk has no field for it). WAV tags are skipped
-  for RF64 files.
+  for RF64 files; an RF64 file gets its Broadcast WAV chunk only in the filler before the audio.
 - M4B files get no chapters. IMA ADPCM is Apple's IMA 4:1 in CAF, which Apple's audio frameworks play; the
   Microsoft IMA ADPCM in WAV files that many game engines expect isn't written.
 - If `libmp3lame.dylib` is missing from the app, macOS won't start it (the library is linked, not loaded on

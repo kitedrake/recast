@@ -76,7 +76,20 @@ final class CoreAudioEncoder: AudioEncoder {
             default: return kAppleLosslessFormatFlag_32BitSourceData
             }
         }
+        var profileNote: String?
         switch setup.format {
+        case _ where setup.format.isPCM && setup.settings.pcmDepth.isCompanded:
+            // µ-law and A-law: 8 bits a sample, from Core Audio's own encoders. AIFF holds them only as AIFF-C.
+            format.mFormatID = setup.settings.pcmDepth == .alaw ? kAudioFormatALaw : kAudioFormatULaw
+            format.mBitsPerChannel = 8
+            format.mBytesPerFrame = channels
+            format.mBytesPerPacket = channels
+            format.mFramesPerPacket = 1
+            switch setup.format {
+            case .wav: fileType = setup.estimatedFrames * Int64(channels) > 4_000_000_000 ? kAudioFileRF64Type : kAudioFileWAVEType
+            case .aiff: fileType = kAudioFileAIFCType
+            default: fileType = kAudioFileCAFType
+            }
         case .wav, .aiff, .caf:
             let bits = UInt32(setup.isFloat ? 32 : setup.bits ?? 24)
             format.mFormatID = kAudioFormatLinearPCM
@@ -103,7 +116,17 @@ final class CoreAudioEncoder: AudioEncoder {
             format.mFramesPerPacket = 4096
             fileType = kAudioFileM4AType
         case .aac, .m4b:
-            format.mFormatID = setup.settings.aacProfile == .he ? kAudioFormatMPEG4AAC_HE : kAudioFormatMPEG4AAC
+            let wanted = setup.settings.aacProfile
+            let profile = wanted.usable(sampleRate: setup.sampleRate, channels: setup.channels)
+            if profile != wanted {
+                let reason = wanted == .heV2 && setup.channels != 2 ? "stereo" : "\(wanted == .heV2 ? "32" : "16") kHz or more"
+                profileNote = "\(wanted.title) needs \(reason), so this file used \(profile.title)."
+            }
+            switch profile {
+            case .lc: format.mFormatID = kAudioFormatMPEG4AAC
+            case .he: format.mFormatID = kAudioFormatMPEG4AAC_HE
+            case .heV2: format.mFormatID = kAudioFormatMPEG4AAC_HE_V2
+            }
             // An .m4b file is AAC in MP4 with the audiobook brand ("M4B "), which players and Books go by.
             fileType = setup.format == .m4b ? kAudioFileM4BType : kAudioFileM4AType
         case .ima4:
@@ -123,6 +146,7 @@ final class CoreAudioEncoder: AudioEncoder {
         let integerInput = setup.bits != nil && !setup.isFloat
         inputFormat = integerInput ? int32Format(rate: setup.sampleRate, channels: setup.channels)
                                    : floatFormat(rate: setup.sampleRate, channels: setup.channels)
+        if let profileNote { notes.append(profileNote) }
         var client = inputFormat.streamDescription.pointee
         do {
             try check(ExtAudioFileSetProperty(created, kExtAudioFileProperty_ClientDataFormat, UInt32(MemoryLayout.size(ofValue: client)), &client),

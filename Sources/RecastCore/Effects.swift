@@ -594,6 +594,9 @@ struct Processing {
         kept = (start, end)
     }
 
+    /// How many frames later the output starts than the source: trimmed from the start, less silence added there.
+    var startOffset: Int64 { (kept?.start ?? 0) - Int64(padFrames.start) }
+
     /// How long the output will be, given how many frames the decoder delivers.
     func outputFrames(decoded: Int64) -> Int64 {
         let length = kept.map { $0.end - $0.start } ?? decoded

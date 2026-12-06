@@ -1,3 +1,4 @@
+import AudioToolbox
 import AVFoundation
 import XCTest
 @testable import RecastCore
@@ -316,7 +317,7 @@ final class ProcessingTests: XCTestCase {
         XCTAssertEqual(same.resolved(for: info("Opus", lossless: false, kbps: 97)).settings.opusBitrate, 97)
         XCTAssertEqual(same.outputFormat(for: info("IMA 4:1", lossless: false)), .ima4)
         var book = info("HE-AAC", lossless: false, kbps: 32)
-        book.isAudiobook = true
+        book.fileType = kAudioFileM4BType
         XCTAssertEqual(same.resolved(for: book).settings.format, .m4b)
         XCTAssertEqual(same.resolved(for: book).settings.aacProfile, .he)
         XCTAssertEqual(same.resolved(for: info("Ogg Vorbis", lossless: false, kbps: 170)).settings.vorbisBitrate, 192)

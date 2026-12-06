@@ -17,7 +17,9 @@ enum CommandLineTool {
       --preset NAME           start from a built-in preset (name or start of it)
       --bitrate KBPS          MP3, AAC and M4B, Opus, or Vorbis (average bit rate)
       --vbr LEVEL             MP3 V0–V9, AAC and M4B quality 0–127, Vorbis quality -1–10
-      --bits 16|24|32|float   PCM and lossless bit depth
+      --bits 16|24|32|float   PCM and lossless bit depth; ulaw or alaw for WAV, AIFF, CAF
+      --bwf                   Broadcast WAV: add a bext chunk to WAV files
+      --profile lc|he|he2     AAC and M4B: AAC-LC, HE-AAC or HE-AAC v2
       --rate HZ               sample rate
       --mono | --stereo       channels
       --loudness LUFS         match loudness (true-peak limit --peak-limit, default -1)
@@ -136,9 +138,15 @@ enum CommandLineTool {
             case "--bitrate": bitrate = next().flatMap(Int.init)
             case "--vbr": vbr = next().flatMap(Double.init)
             case "--bits":
-                let depth: BitDepth? = ["16": .int16, "24": .int24, "32": .int32, "float": .float32][next() ?? ""]
-                guard let depth else { print("--bits takes 16, 24, 32 or float."); return 1 }
-                settings.pcmDepth = depth; settings.flacDepth = depth; settings.alacDepth = depth
+                let depth: BitDepth? = ["16": .int16, "24": .int24, "32": .int32, "float": .float32, "ulaw": .ulaw, "alaw": .alaw][next() ?? ""]
+                guard let depth else { print("--bits takes 16, 24, 32, float, ulaw or alaw."); return 1 }
+                settings.pcmDepth = depth
+                if !depth.isCompanded { settings.flacDepth = depth; settings.alacDepth = depth }
+            case "--bwf": settings.broadcastWAV = true
+            case "--profile":
+                let profile: AACProfile? = ["lc": .lc, "he": .he, "he2": .heV2][next()?.lowercased() ?? ""]
+                guard let profile else { print("--profile takes lc, he or he2."); return 1 }
+                settings.aacProfile = profile
             case "--rate": settings.sampleRate = next().flatMap(Double.init)
             case "--mono": settings.channels = .mono
             case "--stereo": settings.channels = .stereo

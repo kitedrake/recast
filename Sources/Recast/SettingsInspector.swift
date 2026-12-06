@@ -63,10 +63,19 @@ struct SettingsInspector: View {
                 EmptyView()
             case .wav, .aiff, .caf, .flac, .alac:
                 Picker("Bit depth", selection: Binding(get: { value.selectedDepth }, set: { settings.wrappedValue.setDepth($0) })) {
-                    ForEach(value.format.bitDepths) { Text($0.title).tag($0) }
+                    ForEach(value.format.bitDepths.filter { !$0.isCompanded }) { Text($0.title).tag($0) }
+                    if value.format.bitDepths.contains(where: \.isCompanded) {
+                        Divider()
+                        ForEach(value.format.bitDepths.filter(\.isCompanded)) { Text($0.title).tag($0) }
+                    }
                 }
                 if value.format == .flac {
                     Toggle("Faster encoding", isOn: settings.flacFast)
+                }
+                if value.format == .wav {
+                    Toggle("Broadcast WAV", isOn: settings.broadcastWAV)
+                        .disabled(value.pcmDepth.isCompanded)
+                        .help("Adds a bext chunk (EBU Tech 3285): description, originator, date, time reference, loudness and coding history.")
                 }
             case .mp3:
                 Picker("Mode", selection: settings.mp3Mode) { ForEach(MP3Mode.allCases) { Text($0.title).tag($0) } }
@@ -92,8 +101,7 @@ struct SettingsInspector: View {
                         } minimumValueLabel: { Text("Smaller").font(.caption) } maximumValueLabel: { Text("Better").font(.caption) }
                     }
                 } else {
-                    bitRatePicker(settings.aacBitrate, value.aacProfile == .he ? [24, 32, 40, 48, 56, 64, 80]
-                                                                               : [64, 80, 96, 112, 128, 160, 192, 224, 256, 288, 320])
+                    bitRatePicker(settings.aacBitrate, value.aacProfile.bitRates)
                 }
             case .vorbis:
                 Picker("Mode", selection: settings.vorbisMode) { ForEach(VorbisMode.allCases) { Text($0.title).tag($0) } }
@@ -127,7 +135,14 @@ struct SettingsInspector: View {
         }
         switch settings.format {
         case .wav, .aiff, .caf, .alac:
-            return settings.format.summary + " “Same as source” keeps each file's bit depth; compressed sources become 24-bit."
+            var text = settings.format.summary + " “Same as source” keeps each file's bit depth; compressed sources become 24-bit."
+            if settings.format.isPCM {
+                text += " µ-law and A-law are 8-bit telephone formats, usually at 8 kHz mono."
+            }
+            if settings.format == .wav {
+                text += " Broadcast WAV files keep their bext chunk either way."
+            }
+            return text
         case .flac:
             return settings.format.summary + " FLAC stores up to 24 bits."
         case .mp3:
@@ -191,7 +206,8 @@ struct SettingsInspector: View {
     }
 
     private func usesIntegerSamples(_ settings: ConversionSettings) -> Bool {
-        settings.keepFormat || (settings.format.isLossless && settings.selectedDepth != .float32 && settings.selectedDepth != .int32)
+        settings.keepFormat || (settings.format.isLossless && settings.selectedDepth != .float32 && settings.selectedDepth != .int32
+            && !settings.selectedDepth.isCompanded)
     }
 
     // MARK: Processing

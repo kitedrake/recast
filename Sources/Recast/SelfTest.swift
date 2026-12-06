@@ -54,6 +54,30 @@ enum SelfTest {
                 }
             }
 
+            // Format options: HE-AAC v2, µ-law and Broadcast WAV.
+            do {
+                var options = ConversionSettings()
+                options.format = .aac
+                options.aacProfile = .heV2
+                options.aacBitrate = 32
+                let v2 = try Converter.convert(input: source, to: folder.appendingPathComponent("Self Test HE-AAC v2.m4a"), settings: options)
+                expect(try AudioProbe.info(v2.output).formatName == "HE-AAC v2", "HE-AAC v2: written as \((try? AudioProbe.info(v2.output).formatName) ?? "?")")
+                options = ConversionSettings()
+                options.format = .wav
+                options.pcmDepth = .ulaw
+                let ulaw = try Converter.convert(input: source, to: folder.appendingPathComponent("Self Test µ-law.wav"), settings: options)
+                expect(try AudioProbe.info(ulaw.output).formatName == "µ-law", "µ-law: not written as µ-law")
+                options.pcmDepth = .match
+                options.broadcastWAV = true
+                let bwf = try Converter.convert(input: source, to: folder.appendingPathComponent("Self Test BWF.wav"), settings: options)
+                let bext = BroadcastInfo.read(bwf.output)
+                expect(bext?.description == "Self Test" && bext?.loudness != nil, "Broadcast WAV: bext chunk missing or incomplete")
+                expect(try decode(bwf.output) == samples, "Broadcast WAV: audio isn't bit-exact")
+                print("ok options: HE-AAC v2, µ-law, Broadcast WAV (\(String(format: "%.1f", bext?.loudness ?? .nan)) LUFS in bext)")
+            } catch {
+                failures.append("Format options: \(error.localizedDescription)")
+            }
+
             var loud = ConversionSettings()
             loud.format = .mp3
             loud.volume = .loudness

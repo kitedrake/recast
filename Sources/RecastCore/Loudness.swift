@@ -137,5 +137,37 @@ final class LoudnessMeter {
 
     var truePeak: Float { max(truePeakValue, samplePeak) }
 
+    /// Loudest 400 ms block (momentary loudness), LUFS; -inf when shorter or silent.
+    var maxMomentary: Double { windows(of: 4).max().map(Self.loudness) ?? -.infinity }
+
+    /// Loudest 3 s window (short-term loudness), LUFS; -inf when shorter or silent.
+    var maxShortTerm: Double { windows(of: 30).max().map(Self.loudness) ?? -.infinity }
+
+    /// Loudness range (EBU Tech 3342), LU: the spread of short-term loudness from the 10th to the 95th percentile, after
+    /// an absolute gate at -70 LUFS and a relative one 20 LU under their average. nil when shorter than 3 s or silent.
+    var loudnessRange: Double? {
+        let absolute = windows(of: 30).filter { $0 > 0 && Self.loudness($0) > -70 }
+        guard !absolute.isEmpty else { return nil }
+        let threshold = Self.loudness(absolute.reduce(0, +) / Double(absolute.count)) - 20
+        let values = absolute.map(Self.loudness).filter { $0 > threshold }.sorted()
+        guard !values.isEmpty else { return nil }
+        func percentile(_ p: Double) -> Double { values[Int((Double(values.count - 1) * p).rounded())] }
+        return percentile(0.95) - percentile(0.1)
+    }
+
+    /// Mean energy of every window of `count` 100 ms steps, a step apart.
+    private func windows(of count: Int) -> [Double] {
+        guard steps.count >= count else { return [] }
+        var sum = steps[0..<count].reduce(0, +)
+        var result = [sum / Double(count)]
+        for index in count..<steps.count {
+            sum += steps[index] - steps[index - count]
+            result.append(max(0, sum) / Double(count))
+        }
+        return result
+    }
+
+    private static func loudness(_ energy: Double) -> Double { -0.691 + 10 * log10(energy) }
+
     static func decibels(_ linear: Float) -> Double { linear > 0 ? 20 * log10(Double(linear)) : -.infinity }
 }

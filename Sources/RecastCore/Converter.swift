@@ -59,6 +59,7 @@ public struct ConversionPlan: Sendable, Equatable {
         case .int16: bits = 16
         case .int24: bits = 24
         case .int32: bits = 32
+        case .ulaw, .alaw: break // Core Audio's encoder takes the float samples
         }
     }
 }
@@ -84,6 +85,17 @@ public enum Converter {
         var notes = formatNotes + plan.notes
         var tags = settings.copyTags ? TagIO.read(input) : AudioTags()
         if !settings.copyArtwork { tags.artwork = nil }
+        // Broadcast WAV: a WAV output keeps the source's bext chunk (with its tags), and the setting gives one to every
+        // WAV file. Its loudness fields are measured while encoding.
+        var broadcast: BroadcastInfo?
+        let sourceBroadcast = settings.copyTags ? BroadcastInfo.read(input) : nil
+        if settings.format == .wav, settings.broadcastWAV || sourceBroadcast != nil {
+            if settings.pcmDepth.isCompanded {
+                notes.append("Broadcast WAV holds PCM audio only, so this \(settings.pcmDepth == .alaw ? "A-law" : "µ-law") file has no bext chunk.")
+            } else {
+                broadcast = sourceBroadcast ?? BroadcastInfo.made(for: tags)
+            }
+        }
 
         let rateChanged = plan.sampleRate != info.sampleRate
         let mixer = ChannelMixer.make(from: info.channels, to: plan.channels)
@@ -215,7 +227,10 @@ public enum Converter {
                                                 shaping: settings.noiseShaping && (plan.sampleRate == 44100 || plan.sampleRate == 48000)) : nil
             let integerBuffer = integer ? AVAudioPCMBuffer(pcmFormat: created.inputFormat, frameCapacity: blockFrames) : nil
             var overs = 0
+            // Measured before the final gain, which is added afterwards.
+            let broadcastMeter = broadcast == nil ? nil : LoudnessMeter(channels: plan.channels, sampleRate: plan.sampleRate)
             try read(effects + (limiter.map { [$0] } ?? [])) { buffer in
+                broadcastMeter?.process(buffer)
                 if var active = quantizer, let integerBuffer {
                     active.process(buffer, gain: finalGain, into: integerBuffer)
                     quantizer = active
@@ -236,10 +251,30 @@ public enum Converter {
             }
             if let clipped = quantizer?.clipped, clipped > 0 {
                 notes.append("\(clipped) samples went over full scale and were clipped. Lower the level, or use Match loudness or the limiter.")
-            } else if overs > 0, !settings.format.isLossless {
+            } else if overs > 0, !settings.writesLossless {
                 notes.append("\(overs) samples go over full scale and may distort when played. Lower the level, or use Match loudness or the limiter.")
             }
             if needsDither { notes.append(settings.noiseShaping && quantizer?.shaping == true ? "Dithered to \(bits)-bit with noise shaping." : "Dithered to \(bits)-bit.") }
+            if var broadcast, let meter = broadcastMeter {
+                if let source = sourceBroadcast {
+                    // Still points at the same moment: scaled to the new rate, moved by trimming or added silence.
+                    let start = (Double(source.timeReference) * plan.sampleRate / info.sampleRate).rounded() + Double(processing.startOffset)
+                    broadcast.timeReference = UInt64(max(0, start))
+                }
+                let change = 20 * log10(Double(finalGain))
+                func level(_ value: Double) -> Double? { value.isFinite ? value + change : nil }
+                broadcast.loudness = level(meter.integratedLoudness)
+                broadcast.loudnessRange = meter.loudnessRange
+                broadcast.maxTruePeak = level(LoudnessMeter.decibels(meter.truePeak))
+                broadcast.maxMomentary = level(meter.maxMomentary)
+                broadcast.maxShortTerm = level(meter.maxShortTerm)
+                if !broadcast.codingHistory.isEmpty, !broadcast.codingHistory.hasSuffix("\n") { broadcast.codingHistory += "\r\n" }
+                broadcast.codingHistory += BroadcastInfo.historyLine(sampleRate: plan.sampleRate, bits: plan.isFloat ? 32 : plan.bits ?? 24,
+                                                                     channels: plan.channels)
+                if !(try BroadcastInfo.write(broadcast, to: temporary)) {
+                    notes.append("This file is too large for its Broadcast WAV chunk to be added, so it has none.")
+                }
+            }
             // M4B files always get their audiobook media kind, even without other tags.
             if (settings.copyTags && !tags.isEmpty) || settings.format == .m4b {
                 try TagIO.writeAfterEncoding(tags, includeArtwork: settings.copyArtwork, format: settings.format, to: temporary)

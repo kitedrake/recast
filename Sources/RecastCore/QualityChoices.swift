@@ -57,10 +57,12 @@ extension OutputFormat {
                               apply: { $0.aacProfile = .lc; $0.aacMode = .constrainedVBR; $0.aacBitrate = rate },
                               matches: { $0.aacProfile == .lc && $0.aacMode == .constrainedVBR && $0.aacBitrate == rate })
             }
-            let he = QualityChoice(id: "he64", title: "64 kbps HE-AAC", detail: "For speech and small files",
-                                   apply: { $0.aacProfile = .he; $0.aacMode = .constrainedVBR; $0.aacBitrate = 64 },
-                                   matches: { $0.aacProfile == .he && $0.aacMode == .constrainedVBR && $0.aacBitrate == 64 })
-            return lc + [he]
+            let he = [(AACProfile.he, 64, "For speech and small files"), (.heV2, 32, "Stereo at the smallest size")].map { profile, rate, detail in
+                QualityChoice(id: "\(profile.rawValue)\(rate)", title: "\(rate) kbps \(profile.title)", detail: detail,
+                              apply: { $0.aacProfile = profile; $0.aacMode = .constrainedVBR; $0.aacBitrate = rate },
+                              matches: { $0.aacProfile == profile && $0.aacMode == .constrainedVBR && $0.aacBitrate == rate })
+            }
+            return lc + he
         case .m4b:
             // Audiobooks are mostly speech: smaller rates than for music.
             let lc = [(128, "Music and full-cast productions"), (96, ""), (64, "Speech")].map { rate, detail in
@@ -106,7 +108,7 @@ extension ConversionSettings {
             case .vbr: return "Variable, V\(mp3VBRQuality)"
             }
         case .aac, .m4b:
-            let profile = aacProfile == .he ? " HE-AAC" : ""
+            let profile = aacProfile == .lc ? "" : " " + aacProfile.title
             switch aacMode {
             case .vbr: return "Variable, \(Self.aacQualityName(aacVBRQuality))\(profile)"
             case .cbr: return "\(aacBitrate) kbps constant\(profile)"
