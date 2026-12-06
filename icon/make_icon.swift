@@ -1,113 +1,137 @@
-// Draws the Recast app icon (1024×1024 PNG): two arrows turning around three level bars, on a tangerine tile.
-// Run by icon/make-icns.sh.
-import AppKit
+// Draws the Recast app icon as an Icon Composer document with a light and a dark version (icon/AppIcon.icon): a sound
+// going round between two arrows. Run by icon/make-icns.sh, which compiles it.
+import CoreGraphics
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
-let size: CGFloat = 1024
-let out = CommandLine.arguments[1]
-guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size), pixelsHigh: Int(size), bitsPerSample: 8,
-                                 samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
-      let context = NSGraphicsContext(bitmapImageRep: rep) else { fatalError("no context") }
-NSGraphicsContext.current = context
-let cg = context.cgContext
-let space = CGColorSpaceCreateDeviceRGB()
+let document = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 
 // MARK: Family style
-// The sibling apps' icon scripts share this part word for word: a solid colour tile shaded slightly lighter at the
-// top and one bold cream symbol with a gold accent. Only `tile` and the symbol differ between apps. Change all of them
-// together.
+// The sibling apps' icon scripts share this part word for word: a plain tile, white in light mode and near-black in
+// dark mode, with one symbol drawn in outlines (ink, or off-white in dark mode) and only its inner shapes filled in the
+// app's colour. Only `accent` and the symbol differ between apps. Change all of them together.
+//
+// The output is an Icon Composer document: icon.json says which layer goes in which mode, and each layer is a
+// 1024-pixel PNG of the whole tile (macOS cuts the rounded square out and adds the margin). actool compiles it.
 
-func rgb(_ hex: UInt32, alpha: CGFloat = 1) -> CGColor {
-    CGColor(red: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255,
-            blue: CGFloat(hex & 0xff) / 255, alpha: alpha)
+func rgb(_ hex: UInt32) -> CGColor {
+    CGColor(srgbRed: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255,
+            blue: CGFloat(hex & 0xff) / 255, alpha: 1)
 }
-/// `hex` moved `amount` of the way towards white (positive) or black (negative).
-func shade(_ hex: UInt32, _ amount: CGFloat) -> CGColor {
-    let c = rgb(hex).components!
-    let target: CGFloat = amount > 0 ? 1 : 0
-    let t = abs(amount)
-    return CGColor(red: c[0] + (target - c[0]) * t, green: c[1] + (target - c[1]) * t, blue: c[2] + (target - c[2]) * t, alpha: 1)
+let white = rgb(0xffffff)
+let inkLight = rgb(0x0b0b0c)  // outlines on the white tile
+let inkDark = rgb(0xf4f4f2)  // outlines on the dark tile
+let line: CGFloat = 6  // outline width, in symbol units
+
+/// Draws one layer into `Assets/<name>`. `body` works in symbol units: a 100 × 100 grid with y running down, shown at
+/// 78 % of the tile's width and centred on it.
+func layer(_ name: String, _ body: (CGContext) -> Void) {
+    let pixels = 1024
+    let cg = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
+                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    cg.translateBy(x: 0, y: CGFloat(pixels)); cg.scaleBy(x: 1, y: -1)
+    cg.translateBy(x: CGFloat(pixels) / 2, y: CGFloat(pixels) / 2)
+    cg.scaleBy(x: CGFloat(pixels) / 100 * 0.78, y: CGFloat(pixels) / 100 * 0.78)
+    cg.translateBy(x: -50, y: -50)
+    cg.setLineWidth(line); cg.setLineCap(.round); cg.setLineJoin(.round)
+    body(cg)
+    let url = document.appendingPathComponent("Assets/\(name)")
+    let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)!
+    CGImageDestinationAddImage(destination, cg.makeImage()!, nil)
+    guard CGImageDestinationFinalize(destination) else { fatalError("could not write \(url.path)") }
 }
-let cream = rgb(0xf6f0e4)
-let gold = rgb(0xe2b552)
-let tile: UInt32 = 0xe8782a  // tangerine
 
-// The tile, on the macOS icon grid: inset from the canvas, with rounded corners and a drop shadow.
-let inset: CGFloat = 100
-let shape = CGPath(roundedRect: CGRect(x: inset, y: inset, width: size - 2 * inset, height: size - 2 * inset),
-                   cornerWidth: 185, cornerHeight: 185, transform: nil)
-cg.saveGState()
-cg.setShadow(offset: CGSize(width: 0, height: -12), blur: 28, color: CGColor(gray: 0, alpha: 0.35))
-cg.addPath(shape); cg.setFillColor(rgb(tile)); cg.fillPath()
-cg.restoreGState()
-cg.saveGState()
-cg.addPath(shape); cg.clip()
-let tileShade = CGGradient(colorsSpace: space, colors: [shade(tile, 0.10), rgb(tile), shade(tile, -0.10)] as CFArray,
-                           locations: [0, 0.5, 1])!
-cg.drawLinearGradient(tileShade, start: CGPoint(x: 0, y: size - inset), end: CGPoint(x: 0, y: inset), options: [])
-cg.restoreGState()
+func roundedRect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFloat) -> CGPath {
+    CGPath(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerWidth: r, cornerHeight: r, transform: nil)
+}
+func circle(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) -> CGPath {
+    CGPath(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r), transform: nil)
+}
+/// A point on a circle; angles are in degrees and run clockwise from three o'clock, as on screen.
+func onCircle(_ cx: CGFloat, _ cy: CGFloat, _ r: CGFloat, _ degrees: CGFloat) -> CGPoint {
+    CGPoint(x: cx + r * cos(degrees * .pi / 180), y: cy + r * sin(degrees * .pi / 180))
+}
+/// Adds an arc from `from` degrees, turning `sweep` degrees (positive is clockwise on screen).
+func addArc(_ path: CGMutablePath, _ cx: CGFloat, _ cy: CGFloat, _ r: CGFloat, from: CGFloat, sweep: CGFloat,
+            move: Bool = true) {
+    let steps = max(2, Int(abs(sweep)))
+    for i in 0...steps {
+        let point = onCircle(cx, cy, r, from + sweep * CGFloat(i) / CGFloat(steps))
+        if i == 0 && move { path.move(to: point) } else { path.addLine(to: point) }
+    }
+}
+func lines(_ points: [CGFloat]...) -> CGPath {
+    let path = CGMutablePath()
+    for run in points {
+        path.move(to: CGPoint(x: run[0], y: run[1]))
+        for i in stride(from: 2, to: run.count, by: 2) { path.addLine(to: CGPoint(x: run[i], y: run[i + 1])) }
+    }
+    return path
+}
+func fill(_ cg: CGContext, _ path: CGPath, _ colour: CGColor) { cg.addPath(path); cg.setFillColor(colour); cg.fillPath() }
+func stroke(_ cg: CGContext, _ path: CGPath, _ colour: CGColor, width: CGFloat = line) {
+    cg.addPath(path); cg.setStrokeColor(colour); cg.setLineWidth(width); cg.strokePath()
+}
+/// Makes `path` transparent again, so the layer below (or the tile) shows through.
+func clear(_ cg: CGContext, _ path: CGPath) {
+    cg.saveGState(); cg.setBlendMode(.clear); cg.addPath(path); cg.fillPath(); cg.restoreGState()
+}
 
-/// Draws `body` with a soft shadow under it, so the symbol sits just above the tile.
-func raised(_ body: () -> Void) {
-    cg.saveGState()
-    cg.setShadow(offset: CGSize(width: 0, height: -8), blur: 18, color: CGColor(gray: 0, alpha: 0.18))
-    cg.beginTransparencyLayer(auxiliaryInfo: nil)
-    body()
-    cg.endTransparencyLayer()
-    cg.restoreGState()
+/// Writes the document: the tile in both modes, the colour layer, then the outline layer, which has a version for
+/// each mode. No glass, shine or shadow: the icon stays flat.
+func writeIcon(colour: (CGContext) -> Void, outlines: (CGContext, CGColor) -> Void) {
+    try? FileManager.default.removeItem(at: document)
+    try! FileManager.default.createDirectory(at: document.appendingPathComponent("Assets"), withIntermediateDirectories: true)
+    layer("colour.png", colour)
+    layer("outlines-light.png") { outlines($0, inkLight) }
+    layer("outlines-dark.png") { outlines($0, inkDark) }
+    let json = """
+    {
+      "fill-specializations" : [
+        { "value" : { "solid" : "srgb:1.00000,1.00000,1.00000,1.00000" } },
+        { "appearance" : "dark", "value" : { "solid" : "srgb:0.07059,0.07059,0.07843,1.00000" } }
+      ],
+      "groups" : [
+        {
+          "layers" : [
+            { "glass" : false, "image-name" : "colour.png", "name" : "colour" },
+            { "glass" : false, "image-name-specializations" : [
+                { "value" : "outlines-light.png" }, { "appearance" : "dark", "value" : "outlines-dark.png" }
+              ], "name" : "outlines" }
+          ],
+          "shadow" : { "kind" : "none", "opacity" : 0.5 },
+          "specular" : false,
+          "translucency" : { "enabled" : false, "value" : 0.5 }
+        }
+      ],
+      "supported-platforms" : { "squares" : [ "macOS" ] }
+    }
+
+    """
+    try! json.write(to: document.appendingPathComponent("icon.json"), atomically: true, encoding: .utf8)
 }
 
 // MARK: Symbol
+let accent = rgb(0xec8f00)  // amber
 
-let center = CGPoint(x: size / 2, y: size / 2)
-
-/// A closed path through `points` with each corner rounded by `radius`.
-func rounded(_ points: [CGPoint], radius: CGFloat) -> CGPath {
-    let path = CGMutablePath()
-    let n = points.count
-    path.move(to: CGPoint(x: (points[n - 1].x + points[0].x) / 2, y: (points[n - 1].y + points[0].y) / 2))
-    for i in 0..<n {
-        path.addArc(tangent1End: points[i], tangent2End: points[(i + 1) % n], radius: radius)
+// A sound (three bars on a disc) going round between two arrows: audio turned into another format.
+writeIcon(colour: { cg in
+    fill(cg, circle(50, 50, 22), accent)
+    stroke(cg, lines([40, 45, 40, 55], [60, 45, 60, 55], [50, 38, 50, 62]), white)
+}, outlines: { cg, ink in
+    let arrows = CGMutablePath()
+    for start: CGFloat in [200, 20] {
+        let end = start + 132, head: CGFloat = 7
+        addArc(arrows, 50, 50, 33, from: start, sweep: 132)
+        // The arrowhead at the end of the arc, pointing along it.
+        let tip = onCircle(50, 50, 33, end)
+        let t = end * .pi / 180
+        let back = CGPoint(x: tip.x + sin(t) * head, y: tip.y - cos(t) * head)
+        let side = CGPoint(x: cos(t) * head * 0.8, y: sin(t) * head * 0.8)
+        arrows.move(to: CGPoint(x: back.x + side.x, y: back.y + side.y))
+        arrows.addLine(to: tip)
+        arrows.addLine(to: CGPoint(x: back.x - side.x, y: back.y - side.y))
     }
-    path.closeSubpath()
-    return path
-}
-
-raised {
-    // Two arcs turning clockwise, up the left side and down the right, each ending in a level gold arrowhead with
-    // rounded corners: at the top pointing right, at the bottom pointing left.
-    let radius: CGFloat = 282, ring: CGFloat = 50
-    let length: CGFloat = 124, half: CGFloat = 62
-    let reach = asin(length / 2 / radius)  // half a head's length, as an angle round the circle
-    let gap: CGFloat = 14 * .pi / 180  // between a head's tip and the next arc's tail
-    func arc(from start: CGFloat, to end: CGFloat) {
-        let path = CGMutablePath()
-        path.addArc(center: center, radius: radius, startAngle: start, endAngle: end, clockwise: true)
-        cg.addPath(path)
-        cg.setStrokeColor(cream); cg.setLineWidth(ring); cg.setLineCap(.round)
-        cg.strokePath()
-    }
-    arc(from: 1.5 * .pi - reach - gap, to: 0.5 * .pi + reach)
-    arc(from: 0.5 * .pi - reach - gap, to: -0.5 * .pi + reach)
-    // Each head sits on the chord between where its arc stops and where the next one would start.
-    let rise = radius * cos(reach)
-    for (y, direction) in [(center.y + rise, 1), (center.y - rise, -1)] as [(CGFloat, CGFloat)] {
-        let base = center.x - direction * length / 2, tip = center.x + direction * length / 2
-        let head = rounded([CGPoint(x: tip, y: y), CGPoint(x: base, y: y + half), CGPoint(x: base, y: y - half)], radius: 16)
-        cg.addPath(head); cg.setFillColor(gold); cg.fillPath()
-    }
-
-    // Three level bars, tallest in the middle: few and thick, so they stay apart at small sizes.
-    let heights: [CGFloat] = [170, 310, 170]
-    let barWidth: CGFloat = 62, gapBetween: CGFloat = 48
-    var x = center.x - (3 * barWidth + 2 * gapBetween) / 2
-    for height in heights {
-        let bar = CGRect(x: x, y: center.y - height / 2, width: barWidth, height: height)
-        cg.addPath(CGPath(roundedRect: bar, cornerWidth: barWidth / 2, cornerHeight: barWidth / 2, transform: nil))
-        cg.setFillColor(cream); cg.fillPath()
-        x += barWidth + gapBetween
-    }
-}
-
-NSGraphicsContext.current = nil
-guard let png = rep.representation(using: .png, properties: [:]) else { fatalError("no png") }
-try! png.write(to: URL(fileURLWithPath: out))
+    stroke(cg, arrows, ink)
+})

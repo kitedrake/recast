@@ -50,7 +50,10 @@ if [ -n "$feed" ]; then
   updates="<key>SUFeedURL</key><string>$feed</string>
   <key>SUPublicEDKey</key><string>$key</string>"
 fi
-if [ -f Resources/AppIcon.icns ]; then cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"; fi
+# The icon: Assets.car holds its light and dark versions, AppIcon.icns a small fallback (icon/make-icns.sh).
+for icon in Resources/Assets.car Resources/AppIcon.icns; do
+  if [ -f "$icon" ]; then cp "$icon" "$app/Contents/Resources/"; fi
+done
 cp Packages/Lame/Sources/CLame/COPYING "$app/Contents/Resources/LAME-COPYING.txt"
 cp Packages/Lame/NOTICE.txt "$app/Contents/Resources/LAME-NOTICE.txt"
 cp "Sources/COggVorbis/libvorbis-1.3.7/COPYING" "$app/Contents/Resources/libvorbis-COPYING.txt"
@@ -64,6 +67,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>com.kitedrake.recast</string>
   <key>CFBundleExecutable</key><string>Recast</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleIconName</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${version}</string>
   <key>CFBundleVersion</key><string>${version}</string>
