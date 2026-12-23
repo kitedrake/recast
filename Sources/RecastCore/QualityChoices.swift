@@ -124,31 +124,6 @@ extension ConversionSettings {
         }
     }
 
-    /// Everything beyond the format's own quality that changes the sound, for the summary line.
-    public var processingSummary: [String] {
-        var parts: [String] = []
-        if let rate = sampleRate { parts.append(Self.rateText(rate)) }
-        if channels != .keep { parts.append(channels.title) }
-        switch volume {
-        case .none: break
-        case .loudness: parts.append("\(Self.trimmed(loudnessTarget)) LUFS")
-        case .peak: parts.append("Peaks \(Self.trimmed(peakTarget)) dB")
-        case .gain: parts.append(String(format: "%+.1f dB", gainDB))
-        }
-        if limiter { parts.append("Limiter") }
-        if alignForLayering { parts.append("Aligned") } else if trim != .off { parts.append("Trim") }
-        let plugins = plugins.filter { !$0.bypassed }
-        if plugins.count == 1 { parts.append(plugins[0].name) } else if plugins.count > 1 { parts.append("\(plugins.count) Audio Units") }
-        if highPass { parts.append("High-pass \(Processing.frequencyText(highPassFrequency))") }
-        if lowPass { parts.append("Low-pass \(Processing.frequencyText(lowPassFrequency))") }
-        if removeDC, !alignForLayering { parts.append("DC removed") }
-        if fadeInMS > 0 || fadeOutMS > 0 { parts.append("Fades") }
-        if padStartMS > 0 || padEndMS > 0 { parts.append("Padded") }
-        if swapChannels { parts.append("Swapped") }
-        if invertPolarity { parts.append("Inverted") }
-        return parts
-    }
-
     /// Whether anything is set that processes the sound beyond format, rate, channels and level.
     public var hasEffects: Bool {
         limiter || trim != .off || alignForLayering || highPass || lowPass || removeDC || fadeInMS > 0 || fadeOutMS > 0 || padStartMS > 0

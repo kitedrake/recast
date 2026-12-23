@@ -8,19 +8,26 @@ struct ConvertBar: View {
     @State private var naming = false
     @State private var presetName = ""
 
+    /// How much the bar gives up so that every control stays inside a narrow window (the settings open, say).
+    private enum Fit {
+        /// Everything in full.
+        case full
+        /// The Convert button shows only its symbol.
+        case compact
+        /// The destination does too.
+        case tight
+        /// Smaller gaps, no format symbol, a long quality cut short and only the essentials of the result.
+        case tightest
+    }
+
     var body: some View {
         GlassEffectContainer {
-            HStack(spacing: 10) {
-                formatMenu
-                qualityMenu
-                destinationMenu
-                Spacer(minLength: 6)
-                summary
-                convertButton
+            ViewThatFits(in: .horizontal) {
+                bar(.full)
+                bar(.compact)
+                bar(.tight)
+                bar(.tightest)
             }
-            .padding(.leading, 10)
-            .padding(.trailing, 8)
-            .padding(.vertical, 8)
             .glassEffect(.regular, in: .capsule)
         }
         .alert("Save Preset", isPresented: $naming) {
@@ -32,7 +39,21 @@ struct ConvertBar: View {
         }
     }
 
-    private var formatMenu: some View {
+    private func bar(_ fit: Fit) -> some View {
+        HStack(spacing: fit == .tightest ? 6 : 10) {
+            formatMenu(fit)
+            qualityMenu(fit)
+            destinationMenu(fit)
+            Spacer(minLength: 6)
+            summary(fit)
+            convertButton(fit)
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+    }
+
+    private func formatMenu(_ fit: Fit) -> some View {
         Menu {
             Button {
                 model.settings.keepFormat = true
@@ -68,9 +89,10 @@ struct ConvertBar: View {
                 }
             }
         } label: {
-            Label(model.settings.keepFormat ? "Same Format" : model.settings.format.title,
-                  systemImage: model.settings.keepFormat ? "equal.circle" : model.settings.format.isLossless ? "waveform" : "waveform.path")
+            let label = Label(model.settings.keepFormat ? "Same Format" : model.settings.format.title,
+                              systemImage: model.settings.keepFormat ? "equal.circle" : model.settings.format.isLossless ? "waveform" : "waveform.path")
                 .fontWeight(.semibold)
+            if fit == .tightest { label.labelStyle(.titleOnly) } else { label }
         }
         .menuStyle(.button)
         .buttonStyle(.glass)
@@ -99,7 +121,7 @@ struct ConvertBar: View {
         }
     }
 
-    private var qualityMenu: some View {
+    private func qualityMenu(_ fit: Fit) -> some View {
         let settings = model.settings
         return Menu {
             if settings.keepFormat {
@@ -117,22 +139,18 @@ struct ConvertBar: View {
             Divider()
             Button("Custom…") { model.showInspector = true }
         } label: {
-            Text(qualityTitle)
+            Text(settings.qualitySummary)
                 .lineLimit(1)
+                .frame(maxWidth: fit == .tightest ? 100 : nil)
         }
         .menuStyle(.button)
         .buttonStyle(.glass)
-        .fixedSize()
-        .help(settings.processingSummary.isEmpty ? "Quality" : "Quality · also: " + settings.processingSummary.joined(separator: ", "))
+        .fixedSize(horizontal: fit != .tightest, vertical: true)
+        .help("Quality: \(settings.qualitySummary)")
         .disabled(model.isConverting)
     }
 
-    private var qualityTitle: String {
-        let extras = model.settings.processingSummary
-        return ([model.settings.qualitySummary] + extras.prefix(2)).joined(separator: " · ")
-    }
-
-    private var destinationMenu: some View {
+    private func destinationMenu(_ fit: Fit) -> some View {
         Menu {
             Button {
                 model.settings.destination = .nextToOriginal
@@ -166,9 +184,12 @@ struct ConvertBar: View {
                 Button("Show Folder in Finder") { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
             }
         } label: {
-            Label(model.destinationTitle, systemImage: model.settings.destination == .folder ? "folder" : "arrow.turn.down.right")
-                .lineLimit(1)
-                .frame(maxWidth: 170)
+            let label = Label(model.destinationTitle, systemImage: model.settings.destination == .folder ? "folder" : "arrow.turn.down.right")
+            if fit == .tight || fit == .tightest {
+                label.labelStyle(.iconOnly)
+            } else {
+                label.lineLimit(1).frame(maxWidth: 170)
+            }
         }
         .menuStyle(.button)
         .buttonStyle(.glass)
@@ -178,23 +199,32 @@ struct ConvertBar: View {
         .disabled(model.isConverting)
     }
 
-    @ViewBuilder private var summary: some View {
+    @ViewBuilder private func summary(_ fit: Fit) -> some View {
         if let summary = model.summary, !model.isConverting {
             HStack(spacing: 8) {
-                Text(summaryText(summary))
-                    .font(.callout)
-                    .foregroundStyle(summary.failed > 0 ? .orange : .secondary)
-                    .lineLimit(1)
-                    .fixedSize()
+                // The rows show the same, so the narrowest bar keeps only a warning and the link.
+                if fit != .tightest || summary.outputs.isEmpty {
+                    Text(summaryText(summary))
+                        .font(.callout)
+                        .foregroundStyle(summary.failed > 0 ? .orange : .secondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                } else if summary.failed > 0 {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                        .help(summaryText(summary))
+                        .accessibilityLabel(summaryText(summary))
+                }
                 if !summary.outputs.isEmpty {
                     Button("Show") { model.revealOutputs() }
                         .buttonStyle(.link)
-                        .help("Show the converted files in the Finder")
+                        .fixedSize()
+                        .help("\(summaryText(summary)). Show the converted files in the Finder")
                 }
             }
         } else if model.isConverting {
             let left = model.items.filter(\.isBusy).count
-            Text(left == 1 ? "1 file left" : "\(left) files left")
+            Text(fit == .tightest ? "\(left) left" : left == 1 ? "1 file left" : "\(left) files left")
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .fixedSize()
@@ -210,25 +240,35 @@ struct ConvertBar: View {
         return parts.joined(separator: " · ")
     }
 
-    @ViewBuilder private var convertButton: some View {
+    @ViewBuilder private func convertButton(_ fit: Fit) -> some View {
         if model.isConverting {
             Button(action: model.stop) {
-                Label("Stop", systemImage: "stop.fill")
-                    .labelStyle(.titleAndIcon)
-                    .padding(.horizontal, 4)
+                buttonLabel("Stop", systemImage: "stop.fill", fit)
             }
             .buttonStyle(.glass)
             .controlSize(.large)
+            .fixedSize()
+            .help("Stop converting")
             .keyboardShortcut(".", modifiers: .command)
         } else {
             Button(action: model.convert) {
-                Label(convertTitle, systemImage: "arrow.triangle.2.circlepath")
-                    .padding(.horizontal, 4)
+                buttonLabel(convertTitle, systemImage: "arrow.triangle.2.circlepath", fit)
             }
             .buttonStyle(.glassProminent)
             .controlSize(.large)
+            .fixedSize()
+            .help(convertTitle)
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(model.convertibleCount == 0 || model.isReading)
+        }
+    }
+
+    @ViewBuilder private func buttonLabel(_ title: String, systemImage: String, _ fit: Fit) -> some View {
+        let label = Label(title, systemImage: systemImage)
+        if fit == .full {
+            label.labelStyle(.titleAndIcon).padding(.horizontal, 4)
+        } else {
+            label.labelStyle(.iconOnly).padding(.horizontal, fit == .tightest ? 0 : 4)
         }
     }
 

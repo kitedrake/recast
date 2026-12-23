@@ -7,10 +7,12 @@ effects, or keep each file's format and only process it.
 
 - **Bottom bar**: the format (or **Same as Source**), a quality menu with the usual choices for that format, and where the files go
   (**Next to Originals** or a folder, with recent folders, "keep folder structure" and what to do when a file
-  already exists). **Convert** converts every file in the list; **Stop** ends a batch (⌘.).
+  already exists). **Convert** converts every file in the list; **Stop** ends a batch (⌘.). When there's little room,
+  with the settings open for example, the bar shortens some of its buttons to symbols.
 - **Settings** (toolbar button or ⌥⌘I) holds the rest, grouped: format options, sample rate, channels,
   dither, processing, Audio Units, volume and limiter, tags, output folder and file-name pattern. **Preset** at the top applies a built-in or saved
-  preset, or saves the current settings (format and sound only; where files go stays as it is).
+  preset, or saves the current settings (format and sound only; where files go stays as it is). The small ⓘ after an
+  option explains it: point at it or click it.
 - Each row shows the file's format, bit depth, rate, channels and length. After converting it shows the new
   file and its size; an ⓘ lists anything worth knowing (resampled because the format required it, level
   changes, silence trimmed, how hard the limiter worked, clipping). Right-click a row to show or play the converted file.
