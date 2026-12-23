@@ -43,6 +43,8 @@ struct SettingsInspector: View {
             outputSection(settings)
         }
         .formStyle(.grouped)
+        // Return is done with a field, too. Afterwards, as macOS first selects the field's text again.
+        .onSubmit { DispatchQueue.main.async { FieldFocus.end() } }
         .disabled(model.isConverting)
     }
 

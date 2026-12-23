@@ -23,7 +23,11 @@ struct RecastApp: App {
             RootView()
                 .environment(model)
                 .frame(minWidth: 620, minHeight: 420)
-                .onAppear { Snapshot.runIfRequested(model) }
+                .onAppear {
+                    // macOS gives the first field in sight the keyboard when the window opens.
+                    DispatchQueue.main.async { FieldFocus.end() }
+                    Snapshot.runIfRequested(model)
+                }
         }
         .defaultSize(width: 860, height: 560)
         .commands {
@@ -76,6 +80,10 @@ struct RecastApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        MainActor.assumeIsolated { FieldFocus.endOnClickOutside() }
+    }
+
     /// Files dropped on the Dock icon or opened with "Open With" join the list.
     func application(_ application: NSApplication, open urls: [URL]) {
         MainActor.assumeIsolated { AppModel.shared.add(urls) }
