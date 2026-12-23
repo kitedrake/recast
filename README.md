@@ -10,9 +10,10 @@ effects, or keep each file's format and only process it.
   already exists). **Convert** converts every file in the list; **Stop** ends a batch (⌘.). When there's little room,
   with the settings open for example, the bar shortens some of its buttons to symbols.
 - **Settings** (toolbar button or ⌥⌘I) holds the rest, grouped: format options, sample rate, channels,
-  dither, processing, Audio Units, volume and limiter, tags, output folder and file-name pattern. **Preset** at the top applies a built-in or saved
-  preset, or saves the current settings (format and sound only; where files go stays as it is). The small ⓘ after an
-  option explains it: point at it or click it.
+  dither, processing, Audio Units, trimming and fades, volume and limiter, tags, output folder and file-name pattern.
+  From Audio to Volume, they stand in the order they're applied. **Preset** at the top applies a built-in or saved
+  preset, or saves the current settings (format and sound only; where files go stays as it is).
+- **Help › Recast Help** (⌘?) explains the settings, section by section, with a search.
 - Each row shows the file's format, bit depth, rate, channels and length. After converting it shows the new
   file and its size; an ⓘ lists anything worth knowing (resampled because the format required it, level
   changes, silence trimmed, how hard the limiter worked, clipping). Right-click a row to show or play the converted file.
@@ -122,7 +123,8 @@ numbers, comment, lyrics, copyright, ISRC, grouping, BPM, compilation, cover art
   <img src="docs/screenshots/processing-dark.png" alt="Five files set to keep their format, with silence trimming, fades, an 80 Hz high-pass, DC offset removal and loudness matching with the limiter">
 </picture>
 
-Optional steps between channel mixing and the volume change, always in this order:
+Optional steps between channel mixing and the volume change, always in this order, which is also the order they have
+in the settings (**Processing**, **Audio Units**, **Trim and Fades**):
 
 1. **Swap left and right**, **invert polarity**.
 2. **Remove DC offset**: a 5 Hz first-order high-pass that starts from the file's opening level, so an offset at
@@ -333,6 +335,7 @@ Sources/RecastCore/         engine, no UI
   Effects.swift             processing: swap/invert, DC, filters, trim, fades, silence, limiter
   Plugins.swift             Audio Units: finding, loading out of process, offline rendering, saved settings
   PluginPreview.swift       playing a file through one plugin while its window is open
+  HelpGuide.swift           the text of the help window: explain new or changed settings here
   PluginLog.swift           what was done with plugins, for Window › Plugin Log and the system log
   SameFormat.swift          "Same as Source": each file's own format and about its bit rate
   Converter.swift           one file: plan, scan, analyse, process, encode, tag, move into place
@@ -342,6 +345,7 @@ Sources/RecastCore/         engine, no UI
 Packages/Lame/              LAME 3.100 encoder, vendored unmodified (see OMSO_PROVENANCE.md), built as
                             libmp3lame.dylib; NOTICE.txt goes into the app
 Sources/COggVorbis/         libogg + libvorbis 1.3.7 as bundled with JUCE (see OMSO_PROVENANCE.md)
-Sources/Recast/             SwiftUI app: list, bar, settings, plugin windows and log, command line, self-test, snapshots
+Sources/Recast/             SwiftUI app: list, bar, settings, plugin windows and log, help, command line, self-test,
+                            snapshots
 Tests/RecastCoreTests/      generated fixtures and engine tests
 ```

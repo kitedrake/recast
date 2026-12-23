@@ -56,6 +56,10 @@ struct RecastApp: App {
                     .keyboardShortcut("l", modifiers: [.command, .option])
                 Divider()
             }
+            CommandGroup(replacing: .help) {
+                ShowHelpButton()
+                    .keyboardShortcut("?", modifiers: .command)
+            }
         }
 
         Window("Plugin Log", id: "plugin-log") {
@@ -63,6 +67,11 @@ struct RecastApp: App {
                 .environment(model)
         }
         .defaultSize(width: 680, height: 420)
+
+        Window("Recast Help", id: "help") {
+            HelpView()
+        }
+        .defaultSize(width: 720, height: 520)
     }
 }
 
