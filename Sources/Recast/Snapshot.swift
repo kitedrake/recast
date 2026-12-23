@@ -82,6 +82,11 @@ enum Snapshot {
             await settle(800, for: "12-processing", "12-processing-dark")
             capture(folder, "12-processing")
             NSApp.appearance = NSAppearance(named: .darkAqua)
+            // The tall window's glass bar keeps its light look until the window changes size.
+            resize(1180, 1000)
+            await settle(400, for: "12-processing-dark")
+            resize(1180, 1060)
+            NotificationCenter.default.post(name: SettingsInspector.scrollRequest, object: "processing")
             await settle(600, for: "12-processing-dark")
             capture(folder, "12-processing-dark")
             NSApp.appearance = NSAppearance(named: .aqua)
