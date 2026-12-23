@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "name": "Recast",
+  "group": "Kitedrake apps",
   "notes": [
     "Release build of Recast.app (ad-hoc signed), the engine tests, and a self-test that converts a generated, tagged file to every format and checks the results; then copies Recast.app into /Applications/omso.",
     "Needs Xcode 26 or newer (macOS 26 SDK)."
