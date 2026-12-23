@@ -75,7 +75,7 @@ struct DropZone: View {
             VStack(spacing: 6) {
                 Text("Drop audio files or folders")
                     .font(.title2.weight(.semibold))
-                Text("WAV, AIFF, FLAC, Apple Lossless, MP3, AAC, Ogg Vorbis, Opus and more.\nConvert as many as you like at once. Your originals are never changed.")
+                Text("WAV, AIFF, FLAC, Apple Lossless, MP3, AAC, Ogg Vorbis, Opus and more.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
