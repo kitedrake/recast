@@ -49,7 +49,8 @@ enum Snapshot {
             model.settings.sampleRate = 44100
             model.settings.volume = .loudness
             model.settings.destination = .folder
-            model.settings.folderPath = folder.appendingPathComponent("converted").path
+            // Only shown, nothing is converted there: the shots shouldn't name this Mac's snapshot folder.
+            model.settings.folderPath = NSHomeDirectory() + "/Music/converted"
             await settle(800, for: "4-settings-flac")
             capture(folder, "4-settings-flac")
             NSApp.appearance = NSAppearance(named: .darkAqua)
