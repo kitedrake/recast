@@ -178,4 +178,129 @@ final class PluginTests: XCTestCase {
         XCTAssertEqual(settings.plugins.first?.codes, "aufx dely appl")
         XCTAssertEqual(settings.plugins.first?.bypassed, false)
     }
+
+    // MARK: Playing through a plugin's window
+
+    /// A preview that renders by hand in 48 kHz stereo instead of playing out loud.
+    @MainActor private func preview(_ effect: PluginEffect) throws -> PluginPreview {
+        var loaded: Result<AVAudioUnit, Error>?
+        AVAudioUnit.instantiate(with: effect.componentDescription, options: .loadOutOfProcess) { unit, error in
+            DispatchQueue.main.async { loaded = unit.map { .success($0) } ?? .failure(error ?? ConversionError.plugin("It didn't load.")) }
+        }
+        let deadline = Date(timeIntervalSinceNow: 30)
+        while loaded == nil, Date() < deadline { RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01)) }
+        let unit = try XCTUnwrap(loaded).get()
+        if let state = effect.state {
+            unit.auAudioUnit.fullStateForDocument = try PropertyListSerialization.propertyList(from: state, format: nil) as? [String: Any]
+        }
+        let preview = PluginPreview(unit: unit, offline: floatFormat(rate: 48000, channels: 2))
+        addTeardownBlock { @MainActor in preview.close() }
+        return preview
+    }
+
+    @MainActor private func render(_ preview: PluginPreview, frames: Int) throws -> [[Float]] {
+        var result: [[Float]] = [[], []]
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: preview.engine.manualRenderingFormat, frameCapacity: 4096))
+        while result[0].count < frames {
+            let status = try preview.engine.renderOffline(AVAudioFrameCount(min(4096, frames - result[0].count)), to: buffer)
+            XCTAssertEqual(status, .success)
+            for channel in 0..<2 {
+                result[channel] += UnsafeBufferPointer(start: buffer.floatChannelData![channel], count: Int(buffer.frameLength))
+            }
+            // Rendering runs ahead of real time: let the player hand back what it used and the feeder catch up.
+            Thread.sleep(forTimeInterval: 0.004)
+            preview.settle()
+        }
+        return result
+    }
+
+    @MainActor func testPreviewPlaysTheFileThroughThePluginAndRepeats() throws {
+        let folder = try Fixtures.folder()
+        let samples = Fixtures.signal(frames: 24000, channels: 2, rate: 48000)
+        let url = folder.appendingPathComponent("source.wav")
+        try Fixtures.writePCM(samples, rate: 48000, bits: 32, float: true, to: url)
+        let preview = try preview(try apple("sdly", [0: 100]))
+        XCTAssertNil(preview.problem)
+
+        // Silence until something plays, but the plugin is already being fed.
+        XCTAssertTrue(preview.engine.isRunning)
+        XCTAssertEqual(Fixtures.peak(try render(preview, frames: 4800)), 0)
+
+        preview.play(url)
+        XCTAssertTrue(preview.isPlaying)
+        XCTAssertEqual(preview.duration, 0.5, accuracy: 0.001)
+        // Half a second of sound 100 samples late, a second's pause, then the sound again.
+        let result = try render(preview, frames: 100 + 24000 + 48000 + 24000)
+        for channel in 0..<2 {
+            for (start, name) in [(100, "first"), (100 + 72000, "second")] {
+                let heard = Array(result[channel][start..<start + 24000])
+                let difference = zip(heard, samples[channel]).map { abs($0 - $1) }.max() ?? 1
+                XCTAssertLessThan(difference, 0.0001, "channel \(channel), \(name) time")
+            }
+            XCTAssertEqual(result[channel][24100..<72100].map(abs).max(), 0, "the pause")
+        }
+        // 100 frames into the pause after the second time round the position stays at the end.
+        XCTAssertEqual(preview.position, 0.5, accuracy: 0.001)
+
+        preview.pausePlaying()
+        XCTAssertFalse(preview.isPlaying)
+        _ = try render(preview, frames: 4800)
+        XCTAssertEqual(Fixtures.peak(try render(preview, frames: 4800)), 0)
+    }
+
+    @MainActor func testPreviewSeeksAndMixesToStereo() throws {
+        let folder = try Fixtures.folder()
+        // Mono at 44.1 kHz: silent for a second, then a tone. Played from 1.25 s, the tone is heard at once, on both sides.
+        let tone = Fixtures.sine(frequency: 441, frames: 44100, rate: 44100, amplitude: 0.5, channels: 1)[0]
+        let url = folder.appendingPathComponent("mono.wav")
+        try Fixtures.writePCM([Array(repeating: 0, count: 44100) + tone], rate: 44100, bits: 32, float: true, to: url)
+        let preview = try preview(try apple("sdly", [0: 0]))
+        preview.choose(url)
+        XCTAssertFalse(preview.isPlaying)
+        XCTAssertEqual(preview.duration, 2, accuracy: 0.001)
+        preview.seek(to: 1.25)
+        XCTAssertEqual(preview.position, 1.25)
+        preview.play(url, from: preview.position)
+        let result = try render(preview, frames: 24000)
+        // Past the first hundredth of a second: starting inside a tone makes the sample rate converter ripple.
+        XCTAssertEqual(Fixtures.peak([Array(result[0][480..<4800])]), 0.5, accuracy: 0.01)
+        XCTAssertEqual(result[0], result[1])
+        XCTAssertEqual(preview.position, 1.75, accuracy: 0.05)
+        // Moving while it plays goes on playing from there; the end is as far as it goes.
+        preview.seek(to: 0.5)
+        XCTAssertTrue(preview.isPlaying)
+        XCTAssertEqual(Fixtures.peak(try render(preview, frames: 12000)), 0, "the silent first second")
+        XCTAssertEqual(preview.position, 0.75, accuracy: 0.05)
+        preview.pausePlaying()
+        preview.seek(to: 10)
+        XCTAssertEqual(preview.position, 2, accuracy: 0.001)
+    }
+
+    @MainActor func testPreviewSaysWhenAFileCantBePlayed() throws {
+        let folder = try Fixtures.folder()
+        let url = folder.appendingPathComponent("gone.wav")
+        let preview = try preview(try apple("sdly"))
+        preview.play(url)
+        XCTAssertFalse(preview.isPlaying)
+        XCTAssertEqual(preview.problem, "“gone.wav” isn't an audio file macOS can read.")
+    }
+
+    @MainActor func testPreviewGivesThePluginASteadyTempo() throws {
+        let folder = try Fixtures.folder()
+        let url = folder.appendingPathComponent("source.wav")
+        try Fixtures.writePCM(Fixtures.signal(frames: 96000, channels: 2, rate: 48000), rate: 48000, bits: 32, float: true, to: url)
+        let preview = try preview(try apple("sdly"))
+        let unit = preview.unit.auAudioUnit
+        func beat() throws -> Double {
+            var beat = -1.0, tempo = 0.0
+            XCTAssertTrue(try XCTUnwrap(unit.musicalContextBlock)(&tempo, nil, nil, &beat, nil, nil))
+            XCTAssertEqual(tempo, 120)
+            return beat
+        }
+        _ = try render(preview, frames: 4096)
+        XCTAssertEqual(try beat(), 0, "stands still until something plays")
+        preview.play(url)
+        _ = try render(preview, frames: 48000)
+        XCTAssertEqual(try beat(), 2, accuracy: 0.01, "a second at 120 BPM")
+    }
 }

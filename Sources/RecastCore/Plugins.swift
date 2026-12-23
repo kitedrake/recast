@@ -186,13 +186,9 @@ final class PluginStage {
     private let input: [UnsafeMutablePointer<Float>]
     private let output: [UnsafeMutablePointer<Float>]
     private let outputList: UnsafeMutableAudioBufferListPointer
-    private let clock: Clock
+    /// The render position, shared with the tempo the plugin may ask for.
+    private let clock = SteadyTempo()
     private var toDrop: Int
-
-    /// The render position, shared with the musical-context blocks the plugin may call.
-    private final class Clock: @unchecked Sendable {
-        var sampleTime = 0.0
-    }
 
     /// `file` names the file it processes, for the log.
     init(effect: PluginEffect, sampleRate: Double, channels: Int, file: String? = nil, log: PluginLog? = nil) throws {
@@ -214,24 +210,7 @@ final class PluginStage {
         unit.outputBusses[0].isEnabled = true
         unit.maximumFramesToRender = 4096
         unit.isRenderingOffline = true
-        // A steady 120 BPM in 4/4, playing from the start, for plugins that follow the host's tempo.
-        let clock = Clock()
-        self.clock = clock
-        unit.musicalContextBlock = { tempo, numerator, denominator, beat, offset, downbeat in
-            let beats = clock.sampleTime / sampleRate * 2
-            tempo?.pointee = 120
-            numerator?.pointee = 4
-            denominator?.pointee = 4
-            beat?.pointee = beats
-            offset?.pointee = Int((beats.rounded(.up) - beats) * sampleRate / 2)
-            downbeat?.pointee = (beats / 4).rounded(.down) * 4
-            return true
-        }
-        unit.transportStateBlock = { flags, position, _, _ in
-            flags?.pointee = .moving
-            position?.pointee = clock.sampleTime
-            return true
-        }
+        clock.attach(to: unit, sampleRate: sampleRate)
         do {
             try unit.allocateRenderResources()
         } catch {

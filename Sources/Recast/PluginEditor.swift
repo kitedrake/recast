@@ -5,14 +5,17 @@ import RecastCore
 import SwiftUI
 
 /// The windows that show plugins' own controls. Each holds a live copy of the plugin; its settings go back into
-/// the app's settings when the window closes, and before converting or saving a preset.
+/// the app's settings when the window closes, and before converting or saving a preset. A bar under the title plays
+/// files from the list through it.
 @MainActor
 final class PluginEditors: NSObject, NSWindowDelegate {
     static let shared = PluginEditors()
 
     private struct Editor {
         let window: NSWindow
-        let unit: AUAudioUnit
+        let preview: PluginPreview
+
+        @MainActor var unit: AUAudioUnit { preview.unit.auAudioUnit }
     }
 
     private var editors: [UUID: Editor] = [:]
@@ -22,6 +25,13 @@ final class PluginEditors: NSObject, NSWindowDelegate {
         super.init()
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { PluginEditors.shared.saveAll() }
+        }
+        // Plugins needn't be fed while nobody works on them: an active sound output keeps the Mac from sleeping.
+        NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { PluginEditors.shared.editors.values.forEach { $0.preview.rest() } }
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { PluginEditors.shared.editors.values.forEach { $0.preview.wake() } }
         }
     }
 
@@ -34,9 +44,7 @@ final class PluginEditors: NSObject, NSWindowDelegate {
         loading.insert(effect.id)
         let id = effect.id
         let started = Date()
-        AUAudioUnit.instantiate(with: effect.componentDescription, options: .loadOutOfProcess) { unit, error in
-            // Hand the plugin to the main actor; it isn't used on this thread again.
-            nonisolated(unsafe) let unit = unit
+        AVAudioUnit.instantiate(with: effect.componentDescription, options: .loadOutOfProcess) { unit, error in
             let message = error?.localizedDescription
             Task { @MainActor in
                 PluginEditors.shared.loading.remove(id)
@@ -49,15 +57,14 @@ final class PluginEditors: NSObject, NSWindowDelegate {
         }
     }
 
-    private func open(_ effect: PluginEffect, _ unit: AUAudioUnit, loadedIn seconds: TimeInterval) {
+    private func open(_ effect: PluginEffect, _ node: AVAudioUnit, loadedIn seconds: TimeInterval) {
+        let unit = node.auAudioUnit
         if let data = effect.state, let state = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any] {
             unit.fullStateForDocument = state
         }
-        nonisolated(unsafe) let unit = unit
         unit.requestViewController { controller in
-
             Task { @MainActor in
-                PluginEditors.shared.show(effect, unit, controller ?? NSHostingController(rootView: GenericPluginView(unit: unit)))
+                PluginEditors.shared.show(effect, node, controller ?? NSHostingController(rootView: GenericPluginView(unit: node.auAudioUnit)))
                 PluginLog.shared.add(.info, "Opened “\(effect.name)”'s window (loaded in its own process in "
                                      + String(format: "%.2f s", seconds) + "): "
                                      + (controller != nil ? "its own controls" : "a slider for each setting, as it has no window of its own"))
@@ -65,7 +72,7 @@ final class PluginEditors: NSObject, NSWindowDelegate {
         }
     }
 
-    private func show(_ effect: PluginEffect, _ unit: AUAudioUnit, _ controller: NSViewController) {
+    private func show(_ effect: PluginEffect, _ node: AVAudioUnit, _ controller: NSViewController) {
         var size = controller.preferredContentSize
         if size.width < 50 || size.height < 50 { size = controller.view.frame.size }
         if size.width < 50 || size.height < 50 { size = controller.view.fittingSize }
@@ -73,6 +80,13 @@ final class PluginEditors: NSObject, NSWindowDelegate {
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.contentViewController = controller
+        let preview = PluginPreview(unit: node)
+        if let problem = preview.problem { PluginLog.shared.add(.warning, "Can't play through “\(effect.name)”: \(problem)") }
+        let bar = NSTitlebarAccessoryViewController()
+        bar.layoutAttribute = .bottom
+        bar.view = NSHostingView(rootView: PluginPlaybackBar(preview: preview).environment(AppModel.shared))
+        bar.view.frame.size = NSSize(width: size.width, height: PluginPlaybackBar.height)
+        window.addTitlebarAccessoryViewController(bar)
         window.setContentSize(size)
         window.title = effect.title
         window.isReleasedWhenClosed = false
@@ -80,7 +94,7 @@ final class PluginEditors: NSObject, NSWindowDelegate {
         window.identifier = NSUserInterfaceItemIdentifier(effect.id.uuidString)
         window.center()
         window.makeKeyAndOrderFront(nil)
-        editors[effect.id] = Editor(window: window, unit: unit)
+        editors[effect.id] = Editor(window: window, preview: preview)
     }
 
     private func fail(_ effect: PluginEffect, _ message: String) {
@@ -93,6 +107,11 @@ final class PluginEditors: NSObject, NSWindowDelegate {
 
     /// The open window for a plugin, if any (snapshot mode captures it).
     func window(for id: UUID) -> NSWindow? { editors[id]?.window }
+
+    /// Pauses whatever plays, so only one plugin is heard at a time.
+    func pauseAll() {
+        for editor in editors.values where editor.preview.isPlaying { editor.preview.pausePlaying() }
+    }
 
     /// Copies every open plugin's settings into the app's settings.
     func saveAll() {
@@ -108,6 +127,7 @@ final class PluginEditors: NSObject, NSWindowDelegate {
 
     func close(_ id: UUID) {
         guard let editor = editors.removeValue(forKey: id) else { return }
+        editor.preview.close()
         editor.window.delegate = nil
         editor.window.close()
     }
@@ -115,7 +135,7 @@ final class PluginEditors: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, let name = window.identifier?.rawValue, let id = UUID(uuidString: name) else { return }
         save(id)
-        editors.removeValue(forKey: id)
+        editors.removeValue(forKey: id)?.preview.close()
     }
 }
 

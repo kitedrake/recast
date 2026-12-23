@@ -168,6 +168,12 @@ and music-effect types), by manufacturer. Each one in the list has **Edit…**, 
 (or plain controls built from its parameters when it has none), an on/off switch, and a menu to move or remove it.
 Its settings are saved with Recast's settings and presets, and taken from open plugin windows before converting.
 
+The bar at the top of a plugin's window plays a file from the list through that plugin, so you can set it by ear: ▶
+plays the file over and over with a second's pause, the menu picks the file, and the slider moves within it. You hear
+only this plugin on the original file, at the sound output's sample rate; the other settings and plugins aren't
+applied. The plugin keeps running while its window is open and Recast is in front, so its meters move and plugins such
+as Serum don't report that processing is suspended.
+
 - Each plugin runs in a process of its own (macOS's Audio Unit hosting): one that crashes stops only that file,
   Intel-only plugins work on Apple silicon, and the signed app needs no exception to load other developers' code.
   A plugin that can't run that way is loaded into Recast itself; in the signed release that works only for Apple's
@@ -177,7 +183,8 @@ Its settings are saved with Recast's settings and presets, and taken from open p
 - Each plugin's reported delay is taken out, so the result lines up with the source. With **Keep effect tails**,
   reverbs and echoes ring out after the end (as long as the plugin reports, at most 30 seconds); trim the end to
   drop what's inaudible. Without it, files keep their length.
-- Plugins that follow the host's tempo get 120 BPM in 4/4, playing from the start of each file.
+- Plugins that follow the host's tempo get 120 BPM in 4/4, playing from the start of each file, also when played in
+  their window.
 - A file fails, with the reason in its row, when a plugin isn't installed (presets from another Mac) or can't
   process the file's channels or sample rate; Recast doesn't quietly leave a plugin out.
 - **View › Show Plugin Log** (⌥⌘L) shows what Recast did with plugins: how many effects macOS listed, each plugin
@@ -292,8 +299,9 @@ the limiter (true peak under the limit, no delay,
 untouched below the limit), loudness with the limiter reaching its target, processing in every format, Same as
 Source, and presets saved before processing existed. Audio Unit tests use Apple's own effects: settings reaching
 the plugin exactly (a 100-sample delay), plugin delay taken out, plugins running before trimming, tails cut or
-kept, bypassed plugins left out, a missing plugin stopping the file, plugin settings surviving storage, and the
-plugin log's lines for each file.
+kept, bypassed plugins left out, a missing plugin stopping the file, plugin settings surviving storage, the
+plugin log's lines for each file, and playing in a plugin's window (the sound passing through the plugin, repeating
+after the pause, moving within the file, mono files, the tempo), rendered without a sound output.
 
 ## Known limits
 
@@ -324,6 +332,7 @@ Sources/RecastCore/         engine, no UI
   Loudness.swift            BS.1770 loudness, sample and true peak
   Effects.swift             processing: swap/invert, DC, filters, trim, fades, silence, limiter
   Plugins.swift             Audio Units: finding, loading out of process, offline rendering, saved settings
+  PluginPreview.swift       playing a file through one plugin while its window is open
   PluginLog.swift           what was done with plugins, for Window › Plugin Log and the system log
   SameFormat.swift          "Same as Source": each file's own format and about its bit rate
   Converter.swift           one file: plan, scan, analyse, process, encode, tag, move into place
